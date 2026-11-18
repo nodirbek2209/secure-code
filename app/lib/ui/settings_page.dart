@@ -23,11 +23,75 @@ class _SettingsPageState extends State<SettingsPage> {
   late Map<String, PolicyAction> _actions = Map.of(_s.policy.actions);
   late String _model = _s.model, _effort = _s.effort, _mode = _s.permissionMode;
   bool _showKey = false;
+  late String _engine = _s.engine;
+  String _cliLog = '';
+  bool _cliBusy = false;
+
+  Future<void> _runCli(Stream<String> output) async {
+    setState(() {
+      _cliBusy = true;
+      _cliLog = '';
+    });
+    await for (final chunk in output) {
+      if (mounted) setState(() => _cliLog += chunk);
+    }
+    if (mounted) setState(() => _cliBusy = false);
+  }
+
+  Widget _claudeCodeSection(BuildContext context) {
+    final svc = widget.state.claudeCode;
+    final st = svc.status;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: [
+            StatusChip(
+              icon: st.ready ? Icons.check_circle_outline : Icons.error_outline,
+              label: st.summary,
+              tone: st.ready ? Tone.success : Tone.warning,
+            ),
+            if (!st.installed)
+              KitButton(label: 'Install Claude Code', icon: Icons.download, busy: _cliBusy, onPressed: () => _runCli(svc.install()))
+            else if (!st.loggedIn)
+              KitButton(
+                label: 'Sign in with Claude',
+                icon: Icons.login,
+                variant: ButtonVariant.primary,
+                busy: _cliBusy,
+                onPressed: () => _runCli(svc.login()),
+              ),
+            KitButton(label: 'Refresh', icon: Icons.refresh, variant: ButtonVariant.ghost, onPressed: () => svc.refresh()),
+          ],
+        ),
+        if (_cliLog.isNotEmpty) ...[const SizedBox(height: 12), CodeBox(_cliLog, maxHeight: 160)],
+        const SizedBox(height: 12),
+        const Callout(
+          icon: Icons.info_outline,
+          tone: Tone.warning,
+          text:
+              'Protection in this mode: your messages are scanned, blocked or masked before Claude Code gets them, and .env files, keys and '
+              'credentials are denied. Files Claude Code reads are sent to Anthropic unmasked, because the CLI talks to Anthropic directly. '
+              'Subscription sign-ins are for your own use; for colleagues or production use the API key option.',
+        ),
+        const SizedBox(height: 8),
+        Text(
+          'Approvals: "Ask first" runs read-only (tools that need approval are refused), "Auto-accept edits" lets it edit files, '
+          '"Never ask" also runs commands.',
+          style: TextStyle(fontSize: T.small, color: Pmi.of(context).inkSubtle),
+        ),
+      ],
+    );
+  }
 
   List<String> _lines(TextEditingController c) => c.text.split('\n').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
 
   Future<void> _save() async {
     _s
+      ..engine = _engine
       ..apiKey = _apiKey.text.trim()
       ..baseUrl = _baseUrl.text.trim().isEmpty ? 'https://api.anthropic.com' : _baseUrl.text.trim()
       ..model = _model
@@ -50,29 +114,48 @@ class _SettingsPageState extends State<SettingsPage> {
       children: [
         Panel(
           title: 'AI provider',
-          subtitle: 'The key is stored only on this computer and sent only to the API URL below.',
-          child: EqualRow(
-            gap: 16,
+          subtitle: 'Choose how Secure Code talks to Claude.',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              FormRow(
-                label: 'Anthropic API key',
-                child: KitTextField(
-                  controller: _apiKey,
-                  hint: 'sk-ant-…',
-                  obscure: !_showKey,
-                  mono: true,
-                  suffix: KitIconButton(
-                    icon: _showKey ? Icons.visibility_off_outlined : Icons.visibility_outlined,
-                    tooltip: _showKey ? 'Hide' : 'Show',
-                    onPressed: () => setState(() => _showKey = !_showKey),
-                  ),
-                ),
+              KitSegmented<String>(
+                value: _engine,
+                options: const {'api': 'Anthropic API key', 'claudeCode': 'Claude Code subscription'},
+                tooltips: const {
+                  'api': 'Built-in agent. Everything sent is masked, including files it reads. Recommended for real use.',
+                  'claudeCode': 'Runs your own Claude Code CLI with its own sign-in. For personal testing.',
+                },
+                onChanged: (v) => setState(() => _engine = v),
               ),
-              FormRow(
-                label: 'API URL',
-                help: 'Change only for a corporate proxy.',
-                child: KitTextField(controller: _baseUrl, hint: 'https://api.anthropic.com'),
-              ),
+              const SizedBox(height: 16),
+              if (_engine == 'api')
+                EqualRow(
+                  gap: 16,
+                  children: [
+                    FormRow(
+                      label: 'Anthropic API key',
+                      help: 'Stored only on this computer and sent only to the API URL.',
+                      child: KitTextField(
+                        controller: _apiKey,
+                        hint: 'sk-ant-…',
+                        obscure: !_showKey,
+                        mono: true,
+                        suffix: KitIconButton(
+                          icon: _showKey ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                          tooltip: _showKey ? 'Hide' : 'Show',
+                          onPressed: () => setState(() => _showKey = !_showKey),
+                        ),
+                      ),
+                    ),
+                    FormRow(
+                      label: 'API URL',
+                      help: 'Change only for a corporate proxy.',
+                      child: KitTextField(controller: _baseUrl, hint: 'https://api.anthropic.com'),
+                    ),
+                  ],
+                )
+              else
+                _claudeCodeSection(context),
             ],
           ),
         ),

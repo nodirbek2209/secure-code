@@ -93,6 +93,17 @@ A Windows `.exe` can only be compiled on Windows. You have three options:
 Building on Windows requires Flutter plus Visual Studio 2022 with the *Desktop development with C++* workload.
 The bash tool runs **PowerShell** commands on Windows.
 
+## Two engines
+
+| Engine | How it works | Protection | Use for |
+|---|---|---|---|
+| **Anthropic API key** (default) | Built-in agent and tools call the Messages API directly | Everything is masked: your messages, files the agent reads, command output | Real use, colleagues, production |
+| **Claude Code subscription** | `ClaudeCodeService` runs your own official Claude Code CLI with its own sign-in (the app never sees the token), hardened as in claude-kit: inherited credentials removed, MCP servers and settings files ignored, sensitive files denied | Your messages are scanned, blocked or masked and answers restored; files Claude Code reads go to Anthropic unmasked | Personal testing on your own Pro/Max plan |
+
+Anthropic allows subscription sign-ins only for your own use of Claude Code; anything offered to other users needs API keys
+(see [Claude Code legal and compliance](https://code.claude.com/docs/en/legal-and-compliance)).
+Real-login smoke test: `cd app && dart run tool/claude_code_smoke.dart`.
+
 ## First run
 
 1. **Settings:** paste an Anthropic API key (stored in the app data folder; `chmod 600` on macOS), choose model,

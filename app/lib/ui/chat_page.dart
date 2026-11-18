@@ -48,7 +48,11 @@ class _ChatPageState extends State<ChatPage> {
             icon: Icons.key_outlined,
             tone: Tone.warning,
             radius: BorderRadius.zero,
-            text: 'Add your Anthropic API key in Settings to start.',
+            text: s.usesClaudeCode
+                ? (s.claudeCode.status.installed
+                      ? 'Sign in to Claude Code in Settings to use your subscription.'
+                      : 'Install Claude Code in Settings to use your subscription.')
+                : 'Add your Anthropic API key in Settings to start.',
             actionLabel: 'Open settings',
             onAction: () => s.go('settings'),
           ),
@@ -583,6 +587,18 @@ class _ToolRow extends StatelessWidget {
     'glob': ('Find files', Icons.search),
     'grep': ('Search', Icons.manage_search),
     'bash': ('Run', Icons.terminal),
+    // Claude Code CLI tools
+    'Read': ('Read', Icons.description_outlined),
+    'Write': ('Write', Icons.note_add_outlined),
+    'Edit': ('Edit', Icons.edit_outlined),
+    'MultiEdit': ('Edit', Icons.edit_outlined),
+    'Glob': ('Find files', Icons.search),
+    'Grep': ('Search', Icons.manage_search),
+    'Bash': ('Run', Icons.terminal),
+    'WebFetch': ('Fetch', Icons.public),
+    'WebSearch': ('Web search', Icons.travel_explore),
+    'TodoWrite': ('Plan', Icons.checklist),
+    'Task': ('Subagent', Icons.account_tree_outlined),
   };
 
   @override
@@ -590,12 +606,13 @@ class _ToolRow extends StatelessWidget {
     final p = Pmi.of(context);
     final input = item.input ?? const {};
     final (verb, icon) = _verbs[item.toolName] ?? (item.toolName ?? 'Tool', Icons.build_outlined);
-    final target = '${input['command'] ?? input['path'] ?? input['pattern'] ?? ''}';
+    final target =
+        '${input['command'] ?? input['file_path'] ?? input['path'] ?? input['pattern'] ?? input['url'] ?? input['query'] ?? input['description'] ?? ''}';
 
     String? stat;
-    if (item.toolName == 'edit_file') {
+    if (item.toolName == 'edit_file' || item.toolName == 'Edit') {
       stat = '+${'${input['new_string'] ?? ''}'.split('\n').length} −${'${input['old_string'] ?? ''}'.split('\n').length}';
-    } else if (item.toolName == 'write_file') {
+    } else if (item.toolName == 'write_file' || item.toolName == 'Write') {
       stat = '${'${input['content'] ?? ''}'.split('\n').length} lines';
     }
 
@@ -648,11 +665,15 @@ class _ToolRow extends StatelessWidget {
     final input = item.input ?? const {};
     final out = item.output ?? '';
     String clip(String s, [int max = 8000]) => s.length > max ? '${s.substring(0, max)}\n…' : s;
-    if (item.toolName == 'edit_file' && !item.isError) {
+    if ((item.toolName == 'edit_file' || item.toolName == 'Edit') && !item.isError) {
       return DiffBox(before: clip('${input['old_string'] ?? ''}'), after: clip('${input['new_string'] ?? ''}'));
     }
-    if (item.toolName == 'write_file' && !item.isError) return CodeBox(clip('${input['content'] ?? ''}'), background: p.surface);
-    if (item.toolName == 'bash') return CodeBox('\$ ${input['command'] ?? ''}\n${clip(out)}', background: p.surface);
+    if ((item.toolName == 'write_file' || item.toolName == 'Write') && !item.isError) {
+      return CodeBox(clip('${input['content'] ?? ''}'), background: p.surface);
+    }
+    if (item.toolName == 'bash' || item.toolName == 'Bash') {
+      return CodeBox('\$ ${input['command'] ?? ''}\n${clip(out)}', background: p.surface);
+    }
     return CodeBox(out.isEmpty ? '…' : clip(out), background: p.surface, color: item.isError ? p.onDangerSoft : null);
   }
 }

@@ -7,11 +7,13 @@ import 'package:path_provider/path_provider.dart';
 
 import 'agent/agent.dart';
 import 'agent/anthropic_api.dart';
+import 'agent/claude_code_engine.dart';
 import 'agent/tools.dart';
 import 'gateway/audit.dart';
 import 'gateway/gateway.dart';
 import 'gateway/masker.dart';
 import 'gateway/policy.dart';
+import 'services/claude_code_service.dart';
 
 /// One item in the chat transcript.
 class ChatItem {
@@ -42,6 +44,7 @@ class Settings {
   String model;
   String effort;
   String themeMode; // system | light | dark
+  String engine; // api | claudeCode
   Policy policy;
 
   Settings({
@@ -52,6 +55,7 @@ class Settings {
     this.model = 'claude-opus-5-5',
     this.effort = 'high',
     this.themeMode = 'system',
+    this.engine = 'api',
     Policy? policy,
   }) : policy = policy ?? Policy.defaults();
 
@@ -63,6 +67,7 @@ class Settings {
     'model': model,
     'effort': effort,
     'themeMode': themeMode,
+    'engine': engine,
     'policy': policy.toJson(),
   };
 
@@ -74,6 +79,7 @@ class Settings {
     model: Agent.models.containsKey(j['model']) ? j['model'] as String : 'claude-opus-5-5',
     effort: j['effort'] as String? ?? 'high',
     themeMode: j['themeMode'] as String? ?? 'system',
+    engine: j['engine'] as String? ?? 'api',
     policy: j['policy'] is Map ? Policy.fromJson((j['policy'] as Map).cast<String, dynamic>()) : null,
   );
 }
@@ -85,7 +91,8 @@ class Session {
   final String workDir;
   final items = <ChatItem>[];
   final byKey = <String, ChatItem>{};
-  Agent? agent;
+  Engine? agent;
+  String engine = 'api';
   bool busy = false;
   double cost = 0;
   PendingApproval? pendingApproval;
@@ -103,6 +110,7 @@ class AppState extends ChangeNotifier {
   late final Directory dataDir;
   late Settings settings;
   late SecurityGateway gateway;
+  final claudeCode = ClaudeCodeService();
   final sessions = <Session>[];
   late Session current;
   int _nextId = 1;
@@ -130,6 +138,8 @@ class AppState extends ChangeNotifier {
       userName: Platform.environment['USER'] ?? Platform.environment['USERNAME'] ?? 'local',
     );
     gateway.changes.listen((_) => notifyListeners());
+    claudeCode.changes.listen((_) => notifyListeners());
+    unawaited(claudeCode.refresh());
     current = Session(_nextId++, settings.workDir);
     sessions.add(current);
     if (!configured) page = 'settings';
@@ -153,9 +163,12 @@ class AppState extends ChangeNotifier {
     for (final s in sessions) {
       final a = s.agent;
       if (a == null) continue;
-      a.api
-        ..apiKey = settings.apiKey
-        ..baseUrl = settings.baseUrl;
+      if (a is Agent) {
+        a.api
+          ..apiKey = settings.apiKey
+          ..baseUrl = settings.baseUrl;
+      }
+      if (a is ClaudeCodeEngine) a.permissionMode = settings.permissionMode;
       a.model = settings.model;
       a.effort = settings.effort;
     }
@@ -174,18 +187,35 @@ class AppState extends ChangeNotifier {
 
   MaskReport scan(String text) => gateway.scan(text);
 
-  bool get configured => settings.apiKey.isNotEmpty;
+  bool get usesClaudeCode => settings.engine == 'claudeCode';
+  bool get configured => usesClaudeCode ? claudeCode.status.ready : settings.apiKey.isNotEmpty;
   bool get ready => configured && current.workDir.isNotEmpty && Directory(current.workDir).existsSync();
 
-  Agent _ensureAgent(Session s) => s.agent ??= Agent(
-    api: AnthropicApi(apiKey: settings.apiKey, baseUrl: settings.baseUrl),
-    gateway: gateway,
-    tools: ToolSet(s.workDir),
-    emit: (ev) => _onEvent(s, ev),
-    approve: (tool, input) => _approve(s, tool, input),
-    model: settings.model,
-    effort: settings.effort,
-  );
+  Engine _ensureAgent(Session s) {
+    final existing = s.agent;
+    if (existing != null && s.engine == settings.engine) return existing;
+    existing?.reset();
+    s.engine = settings.engine;
+    return s.agent = usesClaudeCode
+        ? ClaudeCodeEngine(
+            gateway: gateway,
+            workDir: s.workDir,
+            emit: (ev) => _onEvent(s, ev),
+            service: claudeCode,
+            permissionMode: settings.permissionMode,
+            model: settings.model,
+            effort: settings.effort,
+          )
+        : Agent(
+            api: AnthropicApi(apiKey: settings.apiKey, baseUrl: settings.baseUrl),
+            gateway: gateway,
+            tools: ToolSet(s.workDir),
+            emit: (ev) => _onEvent(s, ev),
+            approve: (tool, input) => _approve(s, tool, input),
+            model: settings.model,
+            effort: settings.effort,
+          );
+  }
 
   Future<void> send(String text) async {
     final s = current;

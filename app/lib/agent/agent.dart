@@ -9,6 +9,17 @@ import 'tools.dart';
 
 sealed class AgentEvent {}
 
+/// A conversation engine: the built-in API agent, or the official Claude Code CLI.
+abstract class Engine {
+  String get model;
+  set model(String v);
+  String get effort;
+  set effort(String v);
+  Future<void> run(String userText);
+  void cancel();
+  void reset();
+}
+
 class TextUpdate extends AgentEvent {
   final String key;
   final String text;
@@ -45,13 +56,15 @@ typedef Approver = Future<bool> Function(String tool, Map<String, dynamic> input
 /// the provider saw it (masked); real values are only restored for display and
 /// for running tools locally. History is append-only, so prompt caching and
 /// thinking blocks stay valid.
-class Agent {
+class Agent implements Engine {
   final AnthropicApi api;
   final SecurityGateway gateway;
   final ToolSet tools;
   final void Function(AgentEvent) emit;
   final Approver approve;
+  @override
   String model;
+  @override
   String effort;
   final history = <Map<String, dynamic>>[];
   bool _cancelled = false;
@@ -100,13 +113,16 @@ Data protection: this session runs behind a data-protection layer. Confidential 
   List<String> get _betas => _supportsFallback ? ['server-side-fallback-2026-07-01'] : const [];
   bool get _supportsFallback => model == 'claude-opus-5-5' || model == 'claude-sonnet-5-5' || model == 'claude-fable-5-2';
 
+  @override
   void cancel() {
     _cancelled = true;
     api.cancel();
   }
 
+  @override
   void reset() => history.clear();
 
+  @override
   Future<void> run(String userText) async {
     _cancelled = false;
     var report = MaskReport();
