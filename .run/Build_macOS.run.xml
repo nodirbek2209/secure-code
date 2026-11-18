@@ -1,0 +1,17 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="Build macOS app (.app + .dmg)" type="ShConfigurationType">
+    <option name="SCRIPT_TEXT" value="flutter build macos --release &amp;&amp; rm -rf ../dist/dmg &amp;&amp; mkdir -p ../dist/dmg &amp;&amp; cp -R 'build/macos/Build/Products/Release/Secure Code.app' ../dist/dmg/ &amp;&amp; ln -s /Applications ../dist/dmg/Applications &amp;&amp; hdiutil create -volname 'Secure Code' -srcfolder ../dist/dmg -ov -format UDZO ../dist/SecureCode-macOS.dmg &amp;&amp; open ../dist" />
+    <option name="INDEPENDENT_SCRIPT_PATH" value="true" />
+    <option name="SCRIPT_PATH" value="" />
+    <option name="SCRIPT_OPTIONS" value="" />
+    <option name="INDEPENDENT_SCRIPT_WORKING_DIRECTORY" value="false" />
+    <option name="SCRIPT_WORKING_DIRECTORY" value="$PROJECT_DIR$/app" />
+    <option name="INDEPENDENT_INTERPRETER_PATH" value="true" />
+    <option name="INTERPRETER_PATH" value="/bin/zsh" />
+    <option name="INTERPRETER_OPTIONS" value="" />
+    <option name="EXECUTE_IN_TERMINAL" value="true" />
+    <option name="EXECUTE_SCRIPT_FILE" value="false" />
+    <envs />
+    <method v="2" />
+  </configuration>
+</component>

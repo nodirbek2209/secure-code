@@ -1,0 +1,8 @@
+# Upstream reference clone (separate repo)
+/claude-code/
+/dist/
+.DS_Store
+
+# IDE (shared run configs live in .run/)
+/.idea/
+*.iml
