@@ -118,9 +118,26 @@ class Masker {
 
   // Keys whose string values are protocol data, never user content.
   static const _skipKeys = {
-    'type', 'id', 'tool_use_id', 'name', 'model', 'signature', 'data', 'media_type',
-    'role', 'cache_control', 'metadata', 'tools', 'tool_choice', 'stop_sequences', 'url',
-    'thinking', 'output_config', 'context_management', 'mcp_servers', 'container',
+    'type',
+    'id',
+    'tool_use_id',
+    'name',
+    'model',
+    'signature',
+    'data',
+    'media_type',
+    'role',
+    'cache_control',
+    'metadata',
+    'tools',
+    'tool_choice',
+    'stop_sequences',
+    'url',
+    'thinking',
+    'output_config',
+    'context_management',
+    'mcp_servers',
+    'container',
   };
 
   /// Recursively mask every user-content string in an Anthropic Messages body.

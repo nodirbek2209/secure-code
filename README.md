@@ -34,14 +34,32 @@ masked again before it goes back to the model.
 | Tools | `app/lib/agent/tools.dart` | read_file, write_file, edit_file, glob, grep, bash; confined to the project folder; `.env`, keys, certs, credentials, `.ssh`, `.aws` always denied |
 | UI | `app/lib/ui/` | Chat (pre-send scan, approvals), Protection dashboard (side-by-side "what the provider saw"), Audit, Settings/Policy |
 
+## Design system
+
+The UI follows the **MIIT UI kit** (PMI 2.0 tokens): indigo `#4a51dd` / navy `#122a6a` in light mode,
+sky `#3fc5ff` in dark mode, Poppins (Latin) + Montserrat (Cyrillic) bundled in `app/assets/fonts/`, an 8/10/12 px radius
+scale, 40 px controls, flat panels with hairline borders.
+
+- `app/lib/ui/theme.dart`: the tokens (`Pmi` colours, `T` type scale and geometry) and the Material theme.
+- `app/lib/ui/kit.dart`: **the only place widgets are defined**. Every screen is built from these configurable
+  components: `KitPage`, `PageHeading`, `Panel`/`PanelTitle`, `Stat`, `EqualRow`, `MeterRow`, `StatusChip` (`Tone`),
+  `Callout`, `KitButton` (`ButtonVariant`), `KitIconButton`, `ChipButton`, `ChipMenu`, `ActionTile`, `NavRow`, `Expandable`,
+  `CodeBox`, `DiffBox`, `EmptyState`, `FormRow`, `KitTextField`, `KitSelect`, `KitSegmented`.
+- Light, dark and system themes (toggle at the bottom of the sidebar).
+- `test/ui_smoke_test.dart` renders every screen in both themes; `SCREENSHOTS=1 flutter test test/ui_smoke_test.dart --update-goldens`
+  writes review PNGs to `app/test/screens/`.
+
 ## Run in IntelliJ IDEA / Android Studio
 
-Open the **repository root** (`secure-code/`) with the Flutter and Dart plugins installed.
+Open the **repository root** (`secure-code/`). Requires the **Flutter** and **Dart** plugins
+(*Settings → Plugins*; restart IntelliJ after installing). The project module (`secure-code.iml`) points the
+Dart SDK at your Flutter install.
 Shared run configurations in `.run/` show up in the run menu:
 
 | Configuration | What it does |
 |---|---|
-| Run macOS (debug) | `flutter run -d macos` |
+| Run macOS (debug) | `flutter run -d macos` with debugger and hot reload (needs Flutter plugin) |
+| Run macOS (terminal, hot reload: r) | Same from IntelliJ's terminal; works without the Flutter plugin |
 | Run Windows (debug) | `flutter run -d windows` (on Windows) |
 | All tests | Runs `app/test` |
 | Build macOS app (.app + .dmg) | Release build plus `dist/SecureCode-macOS.dmg` |

@@ -37,11 +37,7 @@ class DetectorConfig {
   final List<String> internalDomains;
   final List<String> keywords;
   final List<String> allowlist;
-  const DetectorConfig({
-    this.internalDomains = const [],
-    this.keywords = const [],
-    this.allowlist = const [],
-  });
+  const DetectorConfig({this.internalDomains = const [], this.keywords = const [], this.allowlist = const []});
 }
 
 class _Rule {
@@ -54,16 +50,14 @@ class _Rule {
 }
 
 final _staticRules = <_Rule>[
-  _Rule(
-    'PRIVATE_KEY',
-    RegExp(r'-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----'),
-    priority: 10,
-  ),
+  _Rule('PRIVATE_KEY', RegExp(r'-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----'), priority: 10),
   _Rule(
     'API_KEY',
-    RegExp(r'(?:sk-ant-[A-Za-z0-9_\-]{20,}|sk-(?:proj-)?[A-Za-z0-9_\-]{20,}|AKIA[0-9A-Z]{16}'
-        r'|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{22,}|xox[abprs]-[A-Za-z0-9\-]{10,}'
-        r'|AIza[0-9A-Za-z_\-]{35}|[sr]k_live_[0-9A-Za-z]{20,}|glpat-[A-Za-z0-9_\-]{20,})'),
+    RegExp(
+      r'(?:sk-ant-[A-Za-z0-9_\-]{20,}|sk-(?:proj-)?[A-Za-z0-9_\-]{20,}|AKIA[0-9A-Z]{16}'
+      r'|gh[pousr]_[A-Za-z0-9]{30,}|github_pat_[A-Za-z0-9_]{22,}|xox[abprs]-[A-Za-z0-9\-]{10,}'
+      r'|AIza[0-9A-Za-z_\-]{35}|[sr]k_live_[0-9A-Za-z]{20,}|glpat-[A-Za-z0-9_\-]{20,})',
+    ),
     priority: 9,
   ),
   _Rule('JWT', RegExp(r'eyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}'), priority: 9),
@@ -110,13 +104,7 @@ final _staticRules = <_Rule>[
     priority: 4,
   ),
   _Rule('INTERNAL_IP', RegExp(r'\b\d{1,3}(?:\.\d{1,3}){3}\b'), validate: _privateIp, priority: 4),
-  _Rule(
-    'HIGH_ENTROPY',
-    RegExp(r'''["'`]([A-Za-z0-9+/=_\-]{32,})["'`]'''),
-    group: 1,
-    validate: _isHighEntropySecret,
-    priority: 2,
-  ),
+  _Rule('HIGH_ENTROPY', RegExp(r'''["'`]([A-Za-z0-9+/=_\-]{32,})["'`]'''), group: 1, validate: _isHighEntropySecret, priority: 2),
 ];
 
 bool _looksLikeReference(String v) {
@@ -201,23 +189,19 @@ class Detector {
 
   Detector(this.config) {
     _rules = [..._staticRules];
-    final domains = config.internalDomains.map((d) => d.trim().replaceFirst(RegExp(r'^\*?\.'), ''))
-        .where((d) => d.isNotEmpty).map(RegExp.escape).toList();
+    final domains = config.internalDomains
+        .map((d) => d.trim().replaceFirst(RegExp(r'^\*?\.'), ''))
+        .where((d) => d.isNotEmpty)
+        .map(RegExp.escape)
+        .toList();
     if (domains.isNotEmpty) {
-      _rules.add(_Rule(
-        'INTERNAL_HOST',
-        RegExp('\\b(?:[A-Za-z0-9\\-]+\\.)*(?:${domains.join('|')})\\b', caseSensitive: false),
-        priority: 5,
-      ));
+      _rules.add(
+        _Rule('INTERNAL_HOST', RegExp('\\b(?:[A-Za-z0-9\\-]+\\.)*(?:${domains.join('|')})\\b', caseSensitive: false), priority: 5),
+      );
     }
-    final kws = config.keywords.map((k) => k.trim()).where((k) => k.isNotEmpty).toList()
-      ..sort((a, b) => b.length.compareTo(a.length));
+    final kws = config.keywords.map((k) => k.trim()).where((k) => k.isNotEmpty).toList()..sort((a, b) => b.length.compareTo(a.length));
     if (kws.isNotEmpty) {
-      _rules.add(_Rule(
-        'KEYWORD',
-        RegExp('(?<![\\w])(?:${kws.map(RegExp.escape).join('|')})(?![\\w])', caseSensitive: false),
-        priority: 6,
-      ));
+      _rules.add(_Rule('KEYWORD', RegExp('(?<![\\w])(?:${kws.map(RegExp.escape).join('|')})(?![\\w])', caseSensitive: false), priority: 6));
     }
   }
 

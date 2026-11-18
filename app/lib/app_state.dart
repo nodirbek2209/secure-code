@@ -24,8 +24,7 @@ class ChatItem {
   bool isError;
   final Map<String, int> detected;
 
-  ChatItem(this.kind, this.text,
-      {this.toolName, this.toolUseId, this.input, this.output, this.isError = false, this.detected = const {}});
+  ChatItem(this.kind, this.text, {this.toolName, this.toolUseId, this.input, this.output, this.isError = false, this.detected = const {}});
 }
 
 class PendingApproval {
@@ -42,6 +41,7 @@ class Settings {
   String permissionMode; // ask | acceptEdits | auto
   String model;
   String effort;
+  String themeMode; // system | light | dark
   Policy policy;
 
   Settings({
@@ -51,41 +51,73 @@ class Settings {
     this.permissionMode = 'acceptEdits',
     this.model = 'claude-opus-5-5',
     this.effort = 'high',
+    this.themeMode = 'system',
     Policy? policy,
   }) : policy = policy ?? Policy.defaults();
 
   Map<String, dynamic> toJson() => {
-        'apiKey': apiKey, 'baseUrl': baseUrl, 'workDir': workDir, 'permissionMode': permissionMode,
-        'model': model, 'effort': effort, 'policy': policy.toJson(),
-      };
+    'apiKey': apiKey,
+    'baseUrl': baseUrl,
+    'workDir': workDir,
+    'permissionMode': permissionMode,
+    'model': model,
+    'effort': effort,
+    'themeMode': themeMode,
+    'policy': policy.toJson(),
+  };
 
   factory Settings.fromJson(Map<String, dynamic> j) => Settings(
-        apiKey: j['apiKey'] as String? ?? '',
-        baseUrl: j['baseUrl'] as String? ?? 'https://api.anthropic.com',
-        workDir: j['workDir'] as String? ?? '',
-        permissionMode: j['permissionMode'] as String? ?? 'acceptEdits',
-        model: Agent.models.containsKey(j['model']) ? j['model'] as String : 'claude-opus-5-5',
-        effort: j['effort'] as String? ?? 'high',
-        policy: j['policy'] is Map ? Policy.fromJson((j['policy'] as Map).cast<String, dynamic>()) : null,
-      );
+    apiKey: j['apiKey'] as String? ?? '',
+    baseUrl: j['baseUrl'] as String? ?? 'https://api.anthropic.com',
+    workDir: j['workDir'] as String? ?? '',
+    permissionMode: j['permissionMode'] as String? ?? 'acceptEdits',
+    model: Agent.models.containsKey(j['model']) ? j['model'] as String : 'claude-opus-5-5',
+    effort: j['effort'] as String? ?? 'high',
+    themeMode: j['themeMode'] as String? ?? 'system',
+    policy: j['policy'] is Map ? Policy.fromJson((j['policy'] as Map).cast<String, dynamic>()) : null,
+  );
+}
+
+/// One conversation (shown in the sidebar). Sessions live in memory only.
+class Session {
+  final int id;
+  String title = 'New session';
+  final String workDir;
+  final items = <ChatItem>[];
+  final byKey = <String, ChatItem>{};
+  Agent? agent;
+  bool busy = false;
+  double cost = 0;
+  PendingApproval? pendingApproval;
+  bool approveAll = false;
+  final DateTime created = DateTime.now();
+  Session(this.id, this.workDir);
+
+  String get folderName {
+    final parts = workDir.split(RegExp(r'[\\/]')).where((e) => e.isNotEmpty);
+    return parts.isEmpty ? workDir : parts.last;
+  }
 }
 
 class AppState extends ChangeNotifier {
   late final Directory dataDir;
   late Settings settings;
   late SecurityGateway gateway;
-  Agent? _agent;
-  final items = <ChatItem>[];
-  final _byKey = <String, ChatItem>{};
-  bool busy = false;
-  double sessionCost = 0;
-  PendingApproval? pendingApproval;
-  bool _approveAllThisSession = false;
+  final sessions = <Session>[];
+  late Session current;
+  int _nextId = 1;
+  String page = 'chat'; // chat | protection | audit | settings
 
   File get _settingsFile => File('${dataDir.path}${Platform.pathSeparator}settings.json');
 
-  Future<void> init() async {
-    dataDir = await getApplicationSupportDirectory();
+  // Convenience accessors for the current session.
+  List<ChatItem> get items => current.items;
+  bool get busy => current.busy;
+  double get sessionCost => current.cost;
+  PendingApproval? get pendingApproval => current.pendingApproval;
+
+  Future<void> init({Directory? dir}) async {
+    dataDir = dir ?? await getApplicationSupportDirectory();
     await dataDir.create(recursive: true);
     settings = await _settingsFile.exists()
         ? Settings.fromJson(jsonDecode(await _settingsFile.readAsString()) as Map<String, dynamic>)
@@ -98,6 +130,19 @@ class AppState extends ChangeNotifier {
       userName: Platform.environment['USER'] ?? Platform.environment['USERNAME'] ?? 'local',
     );
     gateway.changes.listen((_) => notifyListeners());
+    current = Session(_nextId++, settings.workDir);
+    sessions.add(current);
+    if (!configured) page = 'settings';
+    notifyListeners();
+  }
+
+  void cycleTheme() {
+    settings.themeMode = const {'system': 'light', 'light': 'dark', 'dark': 'system'}[settings.themeMode] ?? 'system';
+    saveSettings();
+  }
+
+  void go(String p) {
+    page = p;
     notifyListeners();
   }
 
@@ -105,101 +150,132 @@ class AppState extends ChangeNotifier {
     await _settingsFile.writeAsString(const JsonEncoder.withIndent('  ').convert(settings.toJson()));
     if (!Platform.isWindows) await Process.run('chmod', ['600', _settingsFile.path]);
     gateway.policy = settings.policy;
-    final a = _agent;
-    if (a != null) {
+    for (final s in sessions) {
+      final a = s.agent;
+      if (a == null) continue;
       a.api
         ..apiKey = settings.apiKey
         ..baseUrl = settings.baseUrl;
       a.model = settings.model;
       a.effort = settings.effort;
-      if (a.tools.workDir != settings.workDir) newSession();
     }
     notifyListeners();
+  }
+
+  /// Change the project folder: starts a fresh session in that folder.
+  Future<void> setWorkDir(String dir) async {
+    settings.workDir = dir;
+    await saveSettings();
+    if (current.items.isEmpty && current.agent == null) {
+      sessions.remove(current);
+    }
+    newSession();
   }
 
   MaskReport scan(String text) => gateway.scan(text);
 
-  bool get ready => settings.apiKey.isNotEmpty && settings.workDir.isNotEmpty && Directory(settings.workDir).existsSync();
+  bool get configured => settings.apiKey.isNotEmpty;
+  bool get ready => configured && current.workDir.isNotEmpty && Directory(current.workDir).existsSync();
 
-  Agent _ensureAgent() => _agent ??= Agent(
-        api: AnthropicApi(apiKey: settings.apiKey, baseUrl: settings.baseUrl),
-        gateway: gateway,
-        tools: ToolSet(settings.workDir),
-        emit: _onEvent,
-        approve: _approve,
-        model: settings.model,
-        effort: settings.effort,
-      );
+  Agent _ensureAgent(Session s) => s.agent ??= Agent(
+    api: AnthropicApi(apiKey: settings.apiKey, baseUrl: settings.baseUrl),
+    gateway: gateway,
+    tools: ToolSet(s.workDir),
+    emit: (ev) => _onEvent(s, ev),
+    approve: (tool, input) => _approve(s, tool, input),
+    model: settings.model,
+    effort: settings.effort,
+  );
 
   Future<void> send(String text) async {
-    if (!ready || busy) return;
-    items.add(ChatItem('user', text, detected: scan(text).counts));
-    busy = true;
+    final s = current;
+    if (!ready || s.busy) return;
+    if (s.items.isEmpty) s.title = text.split('\n').first.trim();
+    s.items.add(ChatItem('user', text, detected: scan(text).counts));
+    s.busy = true;
     notifyListeners();
     try {
-      await _ensureAgent().run(text);
+      await _ensureAgent(s).run(text);
     } catch (e) {
-      items.add(ChatItem('error', 'Unexpected error: $e'));
+      s.items.add(ChatItem('error', 'Unexpected error: $e'));
     } finally {
-      busy = false;
+      s.busy = false;
       notifyListeners();
     }
   }
 
-  void stop() {
-    _agent?.cancel();
-    pendingApproval?.completer.complete(false);
-    pendingApproval = null;
+  void stop([Session? session]) {
+    final s = session ?? current;
+    s.agent?.cancel();
+    final p = s.pendingApproval;
+    s.pendingApproval = null;
+    if (p != null && !p.completer.isCompleted) p.completer.complete(false);
+    notifyListeners();
   }
 
   void newSession() {
-    stop();
-    _agent?.reset();
-    _agent = null;
-    _approveAllThisSession = false;
-    items.clear();
-    _byKey.clear();
-    sessionCost = 0;
-    busy = false;
+    if (current.items.isEmpty && current.agent == null && current.workDir == settings.workDir && sessions.contains(current)) {
+      page = 'chat';
+      notifyListeners();
+      return;
+    }
+    current = Session(_nextId++, settings.workDir);
+    sessions.insert(0, current);
+    page = 'chat';
     notifyListeners();
   }
 
-  Future<bool> _approve(String tool, Map<String, dynamic> input) async {
+  void select(Session s) {
+    current = s;
+    page = 'chat';
+    notifyListeners();
+  }
+
+  void deleteSession(Session s) {
+    stop(s);
+    sessions.remove(s);
+    if (sessions.isEmpty) sessions.add(Session(_nextId++, settings.workDir));
+    if (identical(current, s)) current = sessions.first;
+    notifyListeners();
+  }
+
+  Future<bool> _approve(Session s, String tool, Map<String, dynamic> input) async {
     final mode = settings.permissionMode;
-    if (mode == 'auto' || _approveAllThisSession) return true;
+    if (mode == 'auto' || s.approveAll) return true;
     if (mode == 'acceptEdits' && tool != 'bash') return true;
     final p = PendingApproval(tool, input);
-    pendingApproval = p;
+    s.pendingApproval = p;
     notifyListeners();
     final ok = await p.completer.future;
-    if (identical(pendingApproval, p)) pendingApproval = null;
+    if (identical(s.pendingApproval, p)) s.pendingApproval = null;
     notifyListeners();
     return ok;
   }
 
   void answerApproval(bool ok, {bool always = false}) {
-    if (always) _approveAllThisSession = true;
-    final p = pendingApproval;
-    pendingApproval = null;
+    final s = current;
+    if (always) s.approveAll = true;
+    final p = s.pendingApproval;
+    s.pendingApproval = null;
     if (p != null && !p.completer.isCompleted) p.completer.complete(ok);
     notifyListeners();
   }
 
-  void _onEvent(AgentEvent ev) {
+  void _onEvent(Session s, AgentEvent ev) {
     switch (ev) {
       case TextUpdate(:final key, :final text, :final thinking):
-        final item = _byKey[key];
+        final item = s.byKey[key];
         if (item == null) {
           final it = ChatItem(thinking ? 'thinking' : 'assistant', text);
-          _byKey[key] = it;
-          items.add(it);
+          s.byKey[key] = it;
+          s.items.add(it);
         } else {
           item.text = text;
         }
       case ToolCallEvent(:final id, :final name, :final input):
-        items.add(ChatItem('tool', '', toolName: name, toolUseId: id, input: input));
+        s.items.add(ChatItem('tool', '', toolName: name, toolUseId: id, input: input));
       case ToolResultEvent(:final id, :final output, :final isError):
-        for (final it in items.reversed) {
+        for (final it in s.items.reversed) {
           if (it.kind == 'tool' && it.toolUseId == id) {
             it.output = output;
             it.isError = isError;
@@ -207,16 +283,18 @@ class AppState extends ChangeNotifier {
           }
         }
       case NoticeEvent(:final text, :final error):
-        items.add(ChatItem(error ? 'error' : 'system', text));
+        s.items.add(ChatItem(error ? 'error' : 'system', text));
       case UsageEvent(:final costUsd):
-        sessionCost += costUsd;
+        s.cost += costUsd;
     }
     notifyListeners();
   }
 
   @override
   void dispose() {
-    stop();
+    for (final s in sessions) {
+      stop(s);
+    }
     super.dispose();
   }
 }

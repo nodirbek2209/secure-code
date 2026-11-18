@@ -1,9 +1,10 @@
 import 'package:flutter/material.dart';
 
-import '../app_state.dart';
 import '../agent/agent.dart';
+import '../app_state.dart';
 import '../gateway/detectors.dart';
 import '../gateway/policy.dart';
+import 'kit.dart';
 
 class SettingsPage extends StatefulWidget {
   final AppState state;
@@ -13,147 +14,194 @@ class SettingsPage extends StatefulWidget {
 }
 
 class _SettingsPageState extends State<SettingsPage> {
-  late final _apiKey = TextEditingController(text: widget.state.settings.apiKey);
-  late final _upstream = TextEditingController(text: widget.state.settings.baseUrl);
-  late final _domains = TextEditingController(text: widget.state.settings.policy.internalDomains.join('\n'));
-  late final _keywords = TextEditingController(text: widget.state.settings.policy.keywords.join('\n'));
-  late final _allow = TextEditingController(text: widget.state.settings.policy.allowlist.join('\n'));
-  late Map<String, PolicyAction> _actions = Map.of(widget.state.settings.policy.actions);
+  Settings get _s => widget.state.settings;
+  late final _apiKey = TextEditingController(text: _s.apiKey);
+  late final _baseUrl = TextEditingController(text: _s.baseUrl);
+  late final _domains = TextEditingController(text: _s.policy.internalDomains.join('\n'));
+  late final _keywords = TextEditingController(text: _s.policy.keywords.join('\n'));
+  late final _allow = TextEditingController(text: _s.policy.allowlist.join('\n'));
+  late Map<String, PolicyAction> _actions = Map.of(_s.policy.actions);
+  late String _model = _s.model, _effort = _s.effort, _mode = _s.permissionMode;
   bool _showKey = false;
 
-  List<String> _lines(TextEditingController c) =>
-      c.text.split('\n').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
+  List<String> _lines(TextEditingController c) => c.text.split('\n').map((e) => e.trim()).where((e) => e.isNotEmpty).toList();
 
   Future<void> _save() async {
-    final s = widget.state.settings
+    _s
       ..apiKey = _apiKey.text.trim()
-      ..baseUrl = _upstream.text.trim().isEmpty ? 'https://api.anthropic.com' : _upstream.text.trim();
-    s.policy = Policy(
-      actions: _actions,
-      internalDomains: _lines(_domains),
-      keywords: _lines(_keywords),
-      allowlist: _lines(_allow),
-    );
+      ..baseUrl = _baseUrl.text.trim().isEmpty ? 'https://api.anthropic.com' : _baseUrl.text.trim()
+      ..model = _model
+      ..effort = _effort
+      ..permissionMode = _mode
+      ..policy = Policy(actions: _actions, internalDomains: _lines(_domains), keywords: _lines(_keywords), allowlist: _lines(_allow));
     await widget.state.saveSettings();
     if (mounted) ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text('Settings saved')));
   }
 
   @override
   Widget build(BuildContext context) {
-    final s = widget.state;
-    final tt = Theme.of(context).textTheme;
-    final cs = Theme.of(context).colorScheme;
-
-    Widget section(String title, List<Widget> children, {String? subtitle}) => Card(
-          margin: const EdgeInsets.only(bottom: 16),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              Text(title, style: tt.titleMedium),
-              if (subtitle != null) Text(subtitle, style: tt.bodySmall?.copyWith(color: cs.outline)),
-              const SizedBox(height: 12),
-              ...children,
-            ]),
-          ),
-        );
-
-    InputDecoration dec(String label, {String? hint}) =>
-        InputDecoration(labelText: label, hintText: hint, border: const OutlineInputBorder(), isDense: true);
-
-    return ListView(padding: const EdgeInsets.all(24), children: [
-      Row(children: [
-        Text('Settings', style: tt.headlineSmall),
-        const Spacer(),
-        FilledButton.icon(onPressed: _save, icon: const Icon(Icons.save), label: const Text('Save')),
-      ]),
-      const SizedBox(height: 16),
-      section('Agent', [
-        Row(children: [
-          Expanded(
-            child: DropdownButtonFormField<String>(
-              initialValue: s.settings.model,
-              decoration: dec('Model'),
-              items: [for (final m in Agent.models.entries) DropdownMenuItem(value: m.key, child: Text(m.value))],
-              onChanged: (v) => s.settings.model = v ?? 'claude-opus-5-5',
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: DropdownButtonFormField<String>(
-              initialValue: s.settings.effort,
-              decoration: dec('Effort'),
-              items: const [
-                DropdownMenuItem(value: 'low', child: Text('Low (fast, cheap)')),
-                DropdownMenuItem(value: 'medium', child: Text('Medium')),
-                DropdownMenuItem(value: 'high', child: Text('High (recommended for coding)')),
-                DropdownMenuItem(value: 'xhigh', child: Text('Extra high')),
-                DropdownMenuItem(value: 'max', child: Text('Max')),
-              ],
-              onChanged: (v) => s.settings.effort = v ?? 'high',
-            ),
-          ),
-          const SizedBox(width: 12),
-          Expanded(
-            child: DropdownButtonFormField<String>(
-              initialValue: s.settings.permissionMode,
-              decoration: dec('Approvals'),
-              items: const [
-                DropdownMenuItem(value: 'ask', child: Text('Ask before edits and commands')),
-                DropdownMenuItem(value: 'acceptEdits', child: Text('Auto-accept edits, ask for commands')),
-                DropdownMenuItem(value: 'auto', child: Text('Never ask')),
-              ],
-              onChanged: (v) => s.settings.permissionMode = v ?? 'acceptEdits',
-            ),
-          ),
-        ]),
-        const SizedBox(height: 8),
-        Text('Built-in tools: read_file, write_file, edit_file, glob, grep, bash. File tools stay inside the project folder; '
-            '.env files, keys, certificates, credentials, .ssh and .aws are always denied.',
-            style: tt.bodySmall?.copyWith(color: cs.outline)),
-      ]),
-      section('AI provider', subtitle: 'The key is stored only in this app (file permissions 600) and sent only to the API URL below.', [
-        TextField(
-          controller: _apiKey,
-          obscureText: !_showKey,
-          decoration: dec('Anthropic API key', hint: 'sk-ant-…').copyWith(
-            suffixIcon: IconButton(
-              icon: Icon(_showKey ? Icons.visibility_off : Icons.visibility),
-              onPressed: () => setState(() => _showKey = !_showKey),
-            ),
+    final p = Pmi.of(context);
+    return KitPage(
+      heading: PageHeading(
+        title: 'Settings',
+        subtitle: 'Provider, agent behaviour and data-protection policy.',
+        actions: [KitButton(label: 'Save', icon: Icons.check, variant: ButtonVariant.primary, onPressed: _save)],
+      ),
+      children: [
+        Panel(
+          title: 'AI provider',
+          subtitle: 'The key is stored only on this computer and sent only to the API URL below.',
+          child: EqualRow(
+            gap: 16,
+            children: [
+              FormRow(
+                label: 'Anthropic API key',
+                child: KitTextField(
+                  controller: _apiKey,
+                  hint: 'sk-ant-…',
+                  obscure: !_showKey,
+                  mono: true,
+                  suffix: KitIconButton(
+                    icon: _showKey ? Icons.visibility_off_outlined : Icons.visibility_outlined,
+                    tooltip: _showKey ? 'Hide' : 'Show',
+                    onPressed: () => setState(() => _showKey = !_showKey),
+                  ),
+                ),
+              ),
+              FormRow(
+                label: 'API URL',
+                help: 'Change only for a corporate proxy.',
+                child: KitTextField(controller: _baseUrl, hint: 'https://api.anthropic.com'),
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 12),
-        TextField(controller: _upstream, decoration: dec('API URL', hint: 'https://api.anthropic.com')),
-      ]),
-      section('Policy', subtitle: 'What happens to each type of sensitive data before a request leaves this computer.', [
-        for (final t in entityTypes.entries)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 2),
-            child: Row(children: [
-              SizedBox(width: 140, child: Text(t.key, style: const TextStyle(fontWeight: FontWeight.w600))),
-              Expanded(child: Text(t.value, style: tt.bodySmall)),
-              SegmentedButton<PolicyAction>(
-                showSelectedIcon: false,
-                style: const ButtonStyle(visualDensity: VisualDensity.compact),
-                segments: [
-                  for (final a in PolicyAction.values) ButtonSegment(value: a, label: Text(a.label), tooltip: a.description),
+        Panel(
+          title: 'Agent',
+          subtitle: 'Built-in tools: read, write, edit, find, search and run commands, confined to the project folder.',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              EqualRow(
+                gap: 16,
+                children: [
+                  FormRow(
+                    label: 'Model',
+                    child: KitSelect(value: _model, options: Agent.models, onChanged: (v) => setState(() => _model = v)),
+                  ),
+                  FormRow(
+                    label: 'Effort',
+                    child: KitSelect(
+                      value: _effort,
+                      options: const {
+                        'low': 'Low (fast, cheap)',
+                        'medium': 'Medium',
+                        'high': 'High (recommended)',
+                        'xhigh': 'Extra high',
+                        'max': 'Max',
+                      },
+                      onChanged: (v) => setState(() => _effort = v),
+                    ),
+                  ),
+                  FormRow(
+                    label: 'Approvals',
+                    child: KitSelect(
+                      value: _mode,
+                      options: const {
+                        'ask': 'Ask before edits and commands',
+                        'acceptEdits': 'Auto-accept edits, ask for commands',
+                        'auto': 'Never ask',
+                      },
+                      onChanged: (v) => setState(() => _mode = v),
+                    ),
+                  ),
                 ],
-                selected: {_actions[t.key] ?? PolicyAction.mask},
-                onSelectionChanged: (v) => setState(() => _actions = {..._actions, t.key: v.first}),
               ),
-            ]),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text(
+                    'Always denied:',
+                    style: TextStyle(fontSize: T.small, color: p.inkSubtle),
+                  ),
+                  for (final d in const ['.env', '*.pem / *.key', 'certificates', 'credentials', 'secrets/', '.ssh', '.aws', '.git'])
+                    StatusChip(icon: Icons.block, label: d, tone: Tone.danger),
+                ],
+              ),
+            ],
           ),
-      ]),
-      section('Organisation data', [
-        Row(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          Expanded(child: TextField(controller: _domains, maxLines: 6, decoration: dec('Internal domains (one per line)', hint: 'corp.local'))),
-          const SizedBox(width: 12),
-          Expanded(child: TextField(controller: _keywords, maxLines: 6, decoration: dec('Confidential keywords', hint: 'Project Falcon\nAcme Holding'))),
-          const SizedBox(width: 12),
-          Expanded(child: TextField(controller: _allow, maxLines: 6, decoration: dec('Allowlist (never mask)'))),
-        ]),
-      ]),
-      Text('Data folder: ${s.dataDir.path}', style: tt.bodySmall?.copyWith(color: cs.outline)),
-    ]);
+        ),
+        Panel(
+          title: 'Policy',
+          subtitle: 'What happens to each type of sensitive data before a request leaves this computer.',
+          child: Column(
+            children: [
+              for (final t in entityTypes.entries)
+                Container(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  decoration: BoxDecoration(
+                    border: Border(bottom: BorderSide(color: p.line)),
+                  ),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 140,
+                        child: Text(
+                          t.key,
+                          style: TextStyle(fontSize: T.body, fontWeight: T.bold, color: p.ink),
+                        ),
+                      ),
+                      Expanded(
+                        child: Text(
+                          t.value,
+                          style: TextStyle(fontSize: T.small, color: p.inkSubtle),
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      KitSegmented<PolicyAction>(
+                        value: _actions[t.key] ?? PolicyAction.mask,
+                        options: {for (final a in PolicyAction.values) a: a.label},
+                        tooltips: {for (final a in PolicyAction.values) a: a.description},
+                        onChanged: (v) => setState(() => _actions = {..._actions, t.key: v}),
+                      ),
+                    ],
+                  ),
+                ),
+            ],
+          ),
+        ),
+        Panel(
+          title: 'Organisation data',
+          subtitle: 'One entry per line.',
+          child: EqualRow(
+            gap: 16,
+            children: [
+              FormRow(
+                label: 'Internal domains',
+                help: 'Hostnames under these are masked.',
+                child: KitTextField(controller: _domains, maxLines: 6, hint: 'corp.local'),
+              ),
+              FormRow(
+                label: 'Confidential keywords',
+                help: 'Project code names, customer lists.',
+                child: KitTextField(controller: _keywords, maxLines: 6, hint: 'Project Falcon'),
+              ),
+              FormRow(
+                label: 'Allowlist',
+                help: 'Values that are never masked.',
+                child: KitTextField(controller: _allow, maxLines: 6),
+              ),
+            ],
+          ),
+        ),
+        Text(
+          'Data folder: ${widget.state.dataDir.path}',
+          style: TextStyle(fontSize: T.small, color: p.inkSubtle),
+        ),
+      ],
+    );
   }
 }

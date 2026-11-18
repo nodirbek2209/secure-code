@@ -81,8 +81,13 @@ class Agent {
     this.model = 'claude-opus-5-5',
     this.effort = 'high',
   }) {
-    final os = Platform.isWindows ? 'Windows (bash tool runs PowerShell)' : Platform.isMacOS ? 'macOS (zsh)' : Platform.operatingSystem;
-    _system = '''
+    final os = Platform.isWindows
+        ? 'Windows (bash tool runs PowerShell)'
+        : Platform.isMacOS
+        ? 'macOS (zsh)'
+        : Platform.operatingSystem;
+    _system =
+        '''
 You are Secure Code, a coding agent working inside the user's project on their computer.
 Project folder: ${tools.workDir}
 Operating system: $os
@@ -100,10 +105,7 @@ Data protection: this session runs behind a data-protection layer. Confidential 
     api.cancel();
   }
 
-  void reset() {
-    history.clear();
-    gateway.resetSession();
-  }
+  void reset() => history.clear();
 
   Future<void> run(String userText) async {
     _cancelled = false;
@@ -115,7 +117,9 @@ Data protection: this session runs behind a data-protection layer. Confidential 
       return;
     }
     if (report.total > 0) gateway.addPreview(userText, masked, report.counts);
-    _appendUser([{'type': 'text', 'text': masked}]);
+    _appendUser([
+      {'type': 'text', 'text': masked},
+    ]);
 
     for (var step = 0; step < 200 && !_cancelled; step++) {
       final assistant = await _callModel(report);
@@ -174,7 +178,10 @@ Data protection: this session runs behind a data-protection layer. Confidential 
     if (history.isNotEmpty && history.last['role'] == 'user') {
       (history.last['content'] as List).addAll(blocks);
     } else {
-      history.add({'role': 'user', 'content': [...blocks]});
+      history.add({
+        'role': 'user',
+        'content': [...blocks],
+      });
     }
   }
 
@@ -183,7 +190,9 @@ Data protection: this session runs behind a data-protection layer. Confidential 
     if (history.isEmpty || history.last['role'] != 'assistant') return;
     final ids = (history.last['content'] as List).whereType<Map>().where((b) => b['type'] == 'tool_use').map((b) => b['id'] as String);
     if (ids.isEmpty) return;
-    _appendUser([for (final id in ids) {'type': 'tool_result', 'tool_use_id': id, 'content': reason, 'is_error': true}]);
+    _appendUser([
+      for (final id in ids) {'type': 'tool_result', 'tool_use_id': id, 'content': reason, 'is_error': true},
+    ]);
   }
 
   Future<_Assistant?> _callModel(MaskReport report) async {

@@ -1,0 +1,118 @@
+// Renders every screen (light + dark) to catch layout errors.
+// With SCREENSHOTS=1 and --update-goldens it also writes PNGs to test/screens/
+// using the real kit fonts, for visual review:
+//   SCREENSHOTS=1 flutter test test/ui_smoke_test.dart --update-goldens
+import 'dart:io';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:secure_code/app_state.dart';
+import 'package:secure_code/main.dart';
+
+Future<void> _loadFonts() async {
+  Future<void> family(String name, List<String> files) async {
+    final loader = FontLoader(name);
+    for (final f in files) {
+      loader.addFont(File(f).readAsBytes().then((b) => ByteData.view(b.buffer)));
+    }
+    await loader.load();
+  }
+
+  await family('Poppins', [
+    for (final w in [400, 500, 600, 700]) 'assets/fonts/Poppins-$w.ttf',
+  ]);
+  await family('Montserrat', [
+    for (final w in [400, 500, 600, 700]) 'assets/fonts/Montserrat-$w.ttf',
+  ]);
+  final root = Platform.environment['FLUTTER_ROOT'] ?? '${Platform.environment['HOME']}/development/flutter';
+  final icons = File('$root/bin/cache/artifacts/material_fonts/MaterialIcons-Regular.otf');
+  if (icons.existsSync()) await family('MaterialIcons', [icons.path]);
+}
+
+void main() {
+  final shots = Platform.environment['SCREENSHOTS'] == '1';
+
+  setUpAll(() async {
+    if (shots) await _loadFonts();
+  });
+
+  Future<AppState> makeState(Directory dir, {required String theme}) async {
+    final s = AppState();
+    await s.init(dir: dir);
+    s.settings
+      ..apiKey = 'sk-ant-test'
+      ..workDir = dir.path
+      ..themeMode = theme;
+    s.newSession();
+    return s;
+  }
+
+  for (final theme in ['light', 'dark']) {
+    testWidgets('all screens render ($theme)', (tester) async {
+      tester.view.physicalSize = const Size(1440, 900);
+      tester.view.devicePixelRatio = 1;
+      addTearDown(tester.view.reset);
+
+      final dir = Directory.systemTemp.createTempSync('ui');
+      final s = await tester.runAsync(() => makeState(dir, theme: theme)) as AppState;
+      await tester.pumpWidget(SecureCodeApp(state: s));
+      await tester.pumpAndSettle();
+      if (shots) await expectLater(find.byType(Scaffold), matchesGoldenFile('screens/welcome_$theme.png'));
+
+      // A conversation with every item kind.
+      final c = s.current
+        ..title = 'Fix login error for a customer'
+        ..cost = 0.0412;
+      c.items.addAll([
+        ChatItem(
+          'user',
+          'Customer Ali Karimov (ali.karimov@bank.uz) reports a login error. Find the cause and fix it.',
+          detected: {'PERSON': 1, 'EMAIL': 1},
+        ),
+        ChatItem('thinking', 'Look at the auth module first.'),
+        ChatItem('assistant', "I'll look at the authentication flow first."),
+        ChatItem(
+          'tool',
+          '',
+          toolName: 'grep',
+          toolUseId: 't1',
+          input: {'pattern': 'def login'},
+          output: 'app/auth.py:12: def login(user, password):',
+        ),
+        ChatItem('tool', '', toolName: 'read_file', toolUseId: 't2', input: {'path': 'app/auth.py'}, output: '1  import os'),
+        ChatItem(
+          'tool',
+          '',
+          toolName: 'edit_file',
+          toolUseId: 't3',
+          input: {
+            'path': 'app/auth.py',
+            'old_string': 'if user.password == password:',
+            'new_string': 'if verify(password, user.password_hash):',
+          },
+          output: 'Edited app/auth.py',
+        ),
+        ChatItem('tool', '', toolName: 'bash', toolUseId: 't4', input: {'command': 'pytest -q'}, output: '12 passed in 0.8s'),
+        ChatItem(
+          'assistant',
+          'Fixed. The login compared **plain-text** passwords.\n\n- Switched to `verify()` with the stored hash\n- Added a regression test\n\n```python\nif verify(password, user.password_hash):\n    return session_for(user)\n```',
+        ),
+      ]);
+      c.pendingApproval = PendingApproval('bash', {'command': 'git commit -am "Fix login password check"'});
+      s.go('chat');
+      await tester.pumpAndSettle();
+      expect(find.text('Allow this command?'), findsOneWidget);
+      if (shots) await expectLater(find.byType(Scaffold), matchesGoldenFile('screens/chat_$theme.png'));
+
+      for (final page in ['protection', 'audit', 'settings']) {
+        s.go(page);
+        await tester.pumpAndSettle();
+        expect(tester.takeException(), isNull);
+        if (shots) await expectLater(find.byType(Scaffold), matchesGoldenFile('screens/${page}_$theme.png'));
+      }
+      c.pendingApproval = null;
+      dir.deleteSync(recursive: true);
+    });
+  }
+}

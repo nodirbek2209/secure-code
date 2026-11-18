@@ -15,41 +15,107 @@ class ToolSet {
   ToolSet(this.workDir);
 
   static const denyPatterns = [
-    r'(^|/)\.env(\..*)?$', r'\.pem$', r'\.key$', r'\.p12$', r'\.pfx$', r'\.jks$', r'\.keystore$',
-    r'(^|/)id_(rsa|dsa|ecdsa|ed25519)', r'(^|/)secrets?/', r'(^|/)credentials', r'(^|/)\.ssh/', r'(^|/)\.aws/',
+    r'(^|/)\.env(\..*)?$',
+    r'\.pem$',
+    r'\.key$',
+    r'\.p12$',
+    r'\.pfx$',
+    r'\.jks$',
+    r'\.keystore$',
+    r'(^|/)id_(rsa|dsa|ecdsa|ed25519)',
+    r'(^|/)secrets?/',
+    r'(^|/)credentials',
+    r'(^|/)\.ssh/',
+    r'(^|/)\.aws/',
     r'(^|/)\.git/',
   ];
   static final _deny = denyPatterns.map(RegExp.new).toList();
-  static const _skipDirs = {'.git', 'node_modules', 'build', '.dart_tool', '.idea', 'Pods', '.gradle', 'dist', '__pycache__', '.venv', 'venv'};
+  static const _skipDirs = {
+    '.git',
+    'node_modules',
+    'build',
+    '.dart_tool',
+    '.idea',
+    'Pods',
+    '.gradle',
+    'dist',
+    '__pycache__',
+    '.venv',
+    'venv',
+  };
 
   static const mutating = {'write_file', 'edit_file', 'bash'};
 
   static List<Map<String, dynamic>> definitions() {
     Map<String, dynamic> tool(String name, String description, Map<String, dynamic> props, List<String> required) => {
-          'name': name,
-          'description': description,
-          'eager_input_streaming': true,
-          'input_schema': {'type': 'object', 'properties': props, 'required': required},
-        };
+      'name': name,
+      'description': description,
+      'eager_input_streaming': true,
+      'input_schema': {'type': 'object', 'properties': props, 'required': required},
+    };
     const str = {'type': 'string'};
     return [
-      tool('read_file', 'Read a text file from the project. Returns numbered lines. Use offset/limit for large files.',
-          {'path': {...str, 'description': 'Path relative to the project root'}, 'offset': {'type': 'integer', 'description': '1-based first line'}, 'limit': {'type': 'integer'}},
-          ['path']),
-      tool('write_file', 'Create or overwrite a file with the full content.',
-          {'path': str, 'content': {...str, 'description': 'Full file contents'}}, ['path', 'content']),
-      tool('edit_file', 'Replace an exact string in a file. old_string must match exactly once unless replace_all is true. Read the file first.',
-          {'path': str, 'old_string': str, 'new_string': str, 'replace_all': {'type': 'boolean'}}, ['path', 'old_string', 'new_string']),
-      tool('glob', 'Find files by glob pattern, e.g. "**/*.dart" or "src/**/*.{ts,tsx}".',
-          {'pattern': str, 'path': {...str, 'description': 'Directory to search, default project root'}}, ['pattern']),
-      tool('grep', 'Search file contents with a regular expression. Returns path:line: text.',
-          {'pattern': str, 'path': str, 'glob': {...str, 'description': 'Only files matching this glob'}, 'ignore_case': {'type': 'boolean'}},
-          ['pattern']),
-      tool('bash',
-          Platform.isWindows
-              ? 'Run a PowerShell command in the project folder (tests, builds, git). Output is truncated to 30000 chars.'
-              : 'Run a shell command (zsh) in the project folder (tests, builds, git). Output is truncated to 30000 chars.',
-          {'command': str, 'timeout_seconds': {'type': 'integer', 'description': 'Default 120, max 600'}}, ['command']),
+      tool(
+        'read_file',
+        'Read a text file from the project. Returns numbered lines. Use offset/limit for large files.',
+        {
+          'path': {...str, 'description': 'Path relative to the project root'},
+          'offset': {'type': 'integer', 'description': '1-based first line'},
+          'limit': {'type': 'integer'},
+        },
+        ['path'],
+      ),
+      tool(
+        'write_file',
+        'Create or overwrite a file with the full content.',
+        {
+          'path': str,
+          'content': {...str, 'description': 'Full file contents'},
+        },
+        ['path', 'content'],
+      ),
+      tool(
+        'edit_file',
+        'Replace an exact string in a file. old_string must match exactly once unless replace_all is true. Read the file first.',
+        {
+          'path': str,
+          'old_string': str,
+          'new_string': str,
+          'replace_all': {'type': 'boolean'},
+        },
+        ['path', 'old_string', 'new_string'],
+      ),
+      tool(
+        'glob',
+        'Find files by glob pattern, e.g. "**/*.dart" or "src/**/*.{ts,tsx}".',
+        {
+          'pattern': str,
+          'path': {...str, 'description': 'Directory to search, default project root'},
+        },
+        ['pattern'],
+      ),
+      tool(
+        'grep',
+        'Search file contents with a regular expression. Returns path:line: text.',
+        {
+          'pattern': str,
+          'path': str,
+          'glob': {...str, 'description': 'Only files matching this glob'},
+          'ignore_case': {'type': 'boolean'},
+        },
+        ['pattern'],
+      ),
+      tool(
+        'bash',
+        Platform.isWindows
+            ? 'Run a PowerShell command in the project folder (tests, builds, git). Output is truncated to 30000 chars.'
+            : 'Run a shell command (zsh) in the project folder (tests, builds, git). Output is truncated to 30000 chars.',
+        {
+          'command': str,
+          'timeout_seconds': {'type': 'integer', 'description': 'Default 120, max 600'},
+        },
+        ['command'],
+      ),
     ];
   }
 
@@ -205,7 +271,9 @@ class ToolSet {
   Future<ToolOutcome> _grep(Map<String, dynamic> input) async {
     final re = RegExp(input['pattern'] as String, caseSensitive: input['ignore_case'] != true);
     final base = input['path'] is String && (input['path'] as String).isNotEmpty ? _resolve(input['path'] as String) : workDir;
-    final g = input['glob'] is String ? globToRegExp((input['glob'] as String).contains('/') ? input['glob'] as String : '**/${input['glob']}') : null;
+    final g = input['glob'] is String
+        ? globToRegExp((input['glob'] as String).contains('/') ? input['glob'] as String : '**/${input['glob']}')
+        : null;
     final out = <String>[];
     final entries = await FileSystemEntity.isFile(base) ? Stream.value(File(base)) : _walk(Directory(base));
     await for (final f in entries) {
@@ -233,8 +301,7 @@ class ToolSet {
   Future<ToolOutcome> _bash(Map<String, dynamic> input) async {
     final cmd = input['command'] as String? ?? '';
     final timeout = Duration(seconds: ((input['timeout_seconds'] as num?)?.toInt() ?? 120).clamp(1, 600));
-    final env = Map<String, String>.of(Platform.environment)
-      ..removeWhere((k, _) => k.startsWith('ANTHROPIC_'));
+    final env = Map<String, String>.of(Platform.environment)..removeWhere((k, _) => k.startsWith('ANTHROPIC_'));
     if (!Platform.isWindows) {
       _loginPath ??= await Process.run('/bin/zsh', ['-lc', r'echo $PATH']).then((r) => (r.stdout as String).trim()).catchError((_) => '');
       env['PATH'] = '${_loginPath!}:${env['PATH'] ?? ''}:/opt/homebrew/bin:/usr/local/bin';

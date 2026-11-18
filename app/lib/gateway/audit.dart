@@ -31,34 +31,33 @@ class AuditEvent {
   });
 
   Map<String, dynamic> body() => {
-        'time': time.toUtc().toIso8601String(),
-        'user': user,
-        'endpoint': endpoint,
-        'model': model,
-        'counts': counts,
-        'actions': actions,
-        'blocked': blocked,
-        'status': status,
-        'prevHash': prevHash,
-      };
+    'time': time.toUtc().toIso8601String(),
+    'user': user,
+    'endpoint': endpoint,
+    'model': model,
+    'counts': counts,
+    'actions': actions,
+    'blocked': blocked,
+    'status': status,
+    'prevHash': prevHash,
+  };
 
   Map<String, dynamic> toJson() => {...body(), 'hash': hash};
 
   factory AuditEvent.fromJson(Map<String, dynamic> j) => AuditEvent(
-        time: DateTime.parse(j['time'] as String),
-        user: j['user'] as String? ?? '',
-        endpoint: j['endpoint'] as String? ?? '',
-        model: j['model'] as String? ?? '',
-        counts: (j['counts'] as Map? ?? {}).map((k, v) => MapEntry(k as String, v as int)),
-        actions: (j['actions'] as Map? ?? {}).map((k, v) => MapEntry(k as String, v as String)),
-        blocked: j['blocked'] as bool? ?? false,
-        status: j['status'] as int? ?? 0,
-        prevHash: j['prevHash'] as String? ?? '',
-        hash: j['hash'] as String? ?? '',
-      );
+    time: DateTime.parse(j['time'] as String),
+    user: j['user'] as String? ?? '',
+    endpoint: j['endpoint'] as String? ?? '',
+    model: j['model'] as String? ?? '',
+    counts: (j['counts'] as Map? ?? {}).map((k, v) => MapEntry(k as String, v as int)),
+    actions: (j['actions'] as Map? ?? {}).map((k, v) => MapEntry(k as String, v as String)),
+    blocked: j['blocked'] as bool? ?? false,
+    status: j['status'] as int? ?? 0,
+    prevHash: j['prevHash'] as String? ?? '',
+    hash: j['hash'] as String? ?? '',
+  );
 
-  static String computeHash(Map<String, dynamic> body) =>
-      sha256.convert(utf8.encode(jsonEncode(body))).toString();
+  static String computeHash(Map<String, dynamic> body) => sha256.convert(utf8.encode(jsonEncode(body))).toString();
 }
 
 /// Append-only JSONL audit log with a SHA-256 hash chain: editing or deleting
@@ -77,7 +76,9 @@ class AuditLog {
       if (line.trim().isEmpty) continue;
       try {
         events.add(AuditEvent.fromJson(jsonDecode(line) as Map<String, dynamic>));
-      } catch (_) {/* corrupt line will fail verify() */}
+      } catch (_) {
+        /* corrupt line will fail verify() */
+      }
     }
   }
 
@@ -92,13 +93,29 @@ class AuditLog {
   }) async {
     final prev = events.isEmpty ? genesis : events.last.hash;
     final draft = AuditEvent(
-      time: DateTime.now(), user: user, endpoint: endpoint, model: model, counts: counts,
-      actions: actions, blocked: blocked, status: status, prevHash: prev, hash: '',
+      time: DateTime.now(),
+      user: user,
+      endpoint: endpoint,
+      model: model,
+      counts: counts,
+      actions: actions,
+      blocked: blocked,
+      status: status,
+      prevHash: prev,
+      hash: '',
     );
     final hash = AuditEvent.computeHash(draft.body());
     final ev = AuditEvent(
-      time: draft.time, user: user, endpoint: endpoint, model: model, counts: counts,
-      actions: actions, blocked: blocked, status: status, prevHash: prev, hash: hash,
+      time: draft.time,
+      user: user,
+      endpoint: endpoint,
+      model: model,
+      counts: counts,
+      actions: actions,
+      blocked: blocked,
+      status: status,
+      prevHash: prev,
+      hash: hash,
     );
     events.add(ev);
     await file.parent.create(recursive: true);
