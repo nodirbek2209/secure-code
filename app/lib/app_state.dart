@@ -120,7 +120,10 @@ class AppState extends ChangeNotifier {
   final sessions = <Session>[];
   late Session current;
   int _nextId = 1;
-  String page = 'chat'; // chat | protection | audit | settings
+  String page = 'chat'; // chat | scanner | protection | audit | settings
+
+  /// Text handed from the composer to the Scanner ("See how").
+  String scannerText = '';
 
   File get _settingsFile => File('${dataDir.path}${Platform.pathSeparator}settings.json');
 
@@ -203,17 +206,33 @@ class AppState extends ChangeNotifier {
 
   bool get usesClaudeCode => settings.engine == 'claudeCode';
   bool get configured => usesClaudeCode ? claudeCode.status.ready : settings.apiKey.isNotEmpty;
-  bool get ready => configured && current.workDir.isNotEmpty && Directory(current.workDir).existsSync();
+
+  /// Private scratch folder used when no project folder is chosen, so chatting
+  /// never requires picking a folder first.
+  String get scratchDir => '${dataDir.path}${Platform.pathSeparator}workspace';
+
+  bool hasProject(Session s) => s.workDir.isNotEmpty && Directory(s.workDir).existsSync();
+
+  /// Folder the engine works in: the chosen project, or the scratch folder.
+  String workDirFor(Session s) => hasProject(s) ? s.workDir : scratchDir;
+
+  bool get ready => configured;
+
+  /// Tests can inject a fake engine.
+  Engine Function(Session s, void Function(AgentEvent) emit)? engineFactory;
 
   Engine _ensureAgent(Session s) {
     final existing = s.agent;
     if (existing != null && s.engine == settings.engine) return existing;
     existing?.reset();
     s.engine = settings.engine;
+    Directory(workDirFor(s)).createSync(recursive: true);
+    final factory = engineFactory;
+    if (factory != null) return s.agent = factory(s, (ev) => _onEvent(s, ev));
     return s.agent = usesClaudeCode
         ? ClaudeCodeEngine(
             gateway: gateway,
-            workDir: s.workDir,
+            workDir: workDirFor(s),
             emit: (ev) => _onEvent(s, ev),
             service: claudeCode,
             config: settings.claudeCode,
@@ -224,7 +243,7 @@ class AppState extends ChangeNotifier {
         : Agent(
             api: AnthropicApi(apiKey: settings.apiKey, baseUrl: settings.baseUrl),
             gateway: gateway,
-            tools: ToolSet(s.workDir),
+            tools: ToolSet(workDirFor(s)),
             emit: (ev) => _onEvent(s, ev),
             approve: (tool, input) => _approve(s, tool, input),
             model: settings.model,

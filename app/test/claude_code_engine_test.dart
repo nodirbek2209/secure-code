@@ -84,7 +84,12 @@ sleep 30
       audit: AuditLog(File('${dir.path}/audit.jsonl')),
     );
     final events = <AgentEvent>[];
-    final engine = ClaudeCodeEngine(gateway: gw, workDir: dir.path, emit: events.add, service: ClaudeCodeService(customPath: fake.path));
+    final engine = ClaudeCodeEngine(
+      gateway: gw,
+      workDir: dir.path,
+      emit: events.add,
+      service: ClaudeCodeService(customPath: fake.path),
+    );
     await engine.run('Charge card 4111 1111 1111 1111 please');
     expect(File('${dir.path}/stdin.txt').existsSync(), isFalse);
     expect(events.whereType<NoticeEvent>().single.error, isTrue);

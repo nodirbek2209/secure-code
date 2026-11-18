@@ -18,8 +18,15 @@ const _neutral = {'INTERNAL_HOST', 'KEYWORD'};
 // Minimum share of gold values protected (≥90% of characters masked), per type.
 // Baseline measured 2026-11-18; raise these when the rules improve.
 const _floor = {
-  'EMAIL': 1.0, 'PHONE': 1.0, 'CARD': 1.0, 'IBAN': 1.0, 'IP': 1.0,
-  'PASSPORT': .70, 'SECRET': .77, 'PERSON': .35, 'OVERALL': .71,
+  'EMAIL': 1.0,
+  'PHONE': 1.0,
+  'CARD': 1.0,
+  'IBAN': 1.0,
+  'IP': 1.0,
+  'PASSPORT': .70,
+  'SECRET': .77,
+  'PERSON': .35,
+  'OVERALL': .71,
 };
 
 bool _protected(Map<String, dynamic> g, List<Finding> found) {

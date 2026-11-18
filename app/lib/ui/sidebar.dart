@@ -67,6 +67,18 @@ class Sidebar extends StatelessWidget {
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8),
             child: NavRow(
+              icon: Icons.document_scanner_outlined,
+              label: 'Scanner',
+              selected: state.page == 'scanner',
+              onTap: () {
+                state.scannerText = '';
+                state.go('scanner');
+              },
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            child: NavRow(
               icon: Icons.verified_user_outlined,
               label: 'Protection',
               selected: state.page == 'protection',

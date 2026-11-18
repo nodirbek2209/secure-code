@@ -7,6 +7,7 @@ import 'package:flutter_markdown_plus/flutter_markdown_plus.dart';
 
 import '../agent/agent.dart';
 import '../app_state.dart';
+import 'detection_highlight.dart';
 import 'kit.dart';
 
 const _columnWidth = 800.0;
@@ -253,7 +254,10 @@ class Composer extends StatefulWidget {
 }
 
 class ComposerState extends State<Composer> {
-  final _input = TextEditingController();
+  late final _input = DetectionController(
+    scan: (t) => widget.state.gateway.findings(t),
+    actionFor: (t) => widget.state.gateway.policy.actionFor(t),
+  );
   final _focus = FocusNode();
   Map<String, int> _found = const {};
   bool _blocked = false;
@@ -299,16 +303,7 @@ class ComposerState extends State<Composer> {
       );
       return;
     }
-    if (s.current.workDir.isEmpty || !Directory(s.current.workDir).existsSync()) {
-      // No project folder yet: ask for one, then send the message there.
-      final picked = await _pickFolder();
-      if (!picked) {
-        _explain('Choose the project folder Secure Code should work in.');
-        return;
-      }
-    }
-    // Picking a folder starts a new session and can rebuild this composer; the text was captured above.
-    if (mounted) _input.clear();
+    _input.clear();
     await s.send(text);
   }
 
@@ -354,6 +349,15 @@ class ComposerState extends State<Composer> {
                   tone: _blocked ? Tone.danger : Tone.accent,
                 ),
                 for (final e in _found.entries) StatusChip(label: e.value > 1 ? '${e.key} ×${e.value}' : e.key),
+                KitButton(
+                  label: 'See how',
+                  icon: Icons.document_scanner_outlined,
+                  variant: ButtonVariant.ghost,
+                  onPressed: () {
+                    widget.state.scannerText = _input.text;
+                    widget.state.go('scanner');
+                  },
+                ),
               ],
             ),
           ),
@@ -382,7 +386,9 @@ class ComposerState extends State<Composer> {
                     maxLines: 12,
                     style: TextStyle(fontSize: T.title, height: 1.5, color: p.ink),
                     decoration: InputDecoration(
-                      hintText: noFolder ? 'Choose a project folder below to start' : 'Ask Secure Code to work on your project…',
+                      hintText: noFolder
+                          ? 'Ask anything, or pick a project folder below to work on code…'
+                          : 'Ask Secure Code to work on your project…',
                       filled: false,
                       border: InputBorder.none,
                       enabledBorder: InputBorder.none,
@@ -397,10 +403,12 @@ class ComposerState extends State<Composer> {
                 children: [
                   ChipButton(
                     icon: Icons.folder_outlined,
-                    label: noFolder ? 'Choose folder' : s.current.folderName,
-                    tooltip: noFolder ? 'Select the project folder' : s.current.workDir,
-                    highlight: noFolder,
-                    onTap: _pickFolder,
+                    label: noFolder ? 'No project' : s.current.folderName,
+                    tooltip: noFolder
+                        ? 'Chatting in a private scratch folder. Click to choose a project folder to work on.'
+                        : '${s.current.workDir}\nClick to change the project folder',
+                    highlight: false,
+                    onTap: () => _pickFolder(),
                   ),
                   const SizedBox(width: 4),
                   ChipMenu<String>(

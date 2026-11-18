@@ -4,6 +4,7 @@ import 'app_state.dart';
 import 'ui/audit_page.dart';
 import 'ui/chat_page.dart';
 import 'ui/protection_page.dart';
+import 'ui/scanner_page.dart';
 import 'ui/settings_page.dart';
 import 'ui/sidebar.dart';
 import 'ui/theme.dart';
@@ -48,6 +49,8 @@ class Shell extends StatelessWidget {
       builder: (context, _) {
         Widget page;
         switch (state.page) {
+          case 'scanner':
+            page = _Framed(child: ScannerPage(state: state));
           case 'protection':
             page = _Framed(child: ProtectionPage(state: state));
           case 'audit':

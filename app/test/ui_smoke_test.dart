@@ -80,6 +80,14 @@ void main() {
       await tester.pumpWidget(SecureCodeApp(state: s));
       await tester.pumpAndSettle();
       if (shots) await expectLater(find.byType(Scaffold), matchesGoldenFile('screens/welcome_$theme.png'));
+      await tester.enterText(
+        find.byType(TextField).first,
+        'Customer Ali Karimov (ali.karimov@bank.uz) pays with 4111 1111 1111 1111, password is Qwerty927&',
+      );
+      await tester.pumpAndSettle();
+      if (shots) await expectLater(find.byType(Scaffold), matchesGoldenFile('screens/composer_highlight_$theme.png'));
+      await tester.enterText(find.byType(TextField).first, '');
+      await tester.pumpAndSettle();
 
       // A conversation with every item kind.
       final c = s.current
@@ -126,7 +134,7 @@ void main() {
       expect(find.text('Allow this command?'), findsOneWidget);
       if (shots) await expectLater(find.byType(Scaffold), matchesGoldenFile('screens/chat_$theme.png'));
 
-      for (final page in ['protection', 'audit', 'settings']) {
+      for (final page in ['scanner', 'protection', 'audit', 'settings']) {
         s.go(page);
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);

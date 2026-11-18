@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'audit.dart';
+import 'detectors.dart';
 import 'masker.dart';
 import 'policy.dart';
 
@@ -47,6 +48,9 @@ class SecurityGateway {
   T restore<T>(T node) => _masker.restoreJson(node) as T;
 
   String restoreText(String text) => vault.restore(text);
+
+  /// Raw findings for highlighting (does not touch the session vault).
+  List<Finding> findings(String text) => _masker.detector.detect(text);
 
   /// Scan without touching the session vault (pre-send check in the composer).
   MaskReport scan(String text) {

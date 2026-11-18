@@ -6,7 +6,10 @@ class Finding {
   final int start;
   final int end;
   final String value;
-  const Finding(this.type, this.start, this.end, this.value);
+
+  /// Human-readable reason this was detected (shown in the Scanner).
+  final String rule;
+  const Finding(this.type, this.start, this.end, this.value, {this.rule = ''});
 
   @override
   String toString() => '$type($value)';
@@ -46,11 +49,17 @@ class _Rule {
   final int group;
   final bool Function(String value)? validate;
   final int priority;
-  const _Rule(this.type, this.re, {this.group = 0, this.validate, this.priority = 5});
+  final String rule;
+  const _Rule(this.type, this.re, {this.group = 0, this.validate, this.priority = 5, this.rule = ''});
 }
 
 final _staticRules = <_Rule>[
-  _Rule('PRIVATE_KEY', RegExp(r'-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----'), priority: 10),
+  _Rule(
+    'PRIVATE_KEY',
+    RegExp(r'-----BEGIN [A-Z ]*PRIVATE KEY-----[\s\S]*?-----END [A-Z ]*PRIVATE KEY-----'),
+    priority: 10,
+    rule: 'PEM private-key block (BEGIN … PRIVATE KEY)',
+  ),
   _Rule(
     'API_KEY',
     RegExp(
@@ -59,8 +68,14 @@ final _staticRules = <_Rule>[
       r'|AIza[0-9A-Za-z_\-]{35}|[sr]k_live_[0-9A-Za-z]{20,}|glpat-[A-Za-z0-9_\-]{20,})',
     ),
     priority: 9,
+    rule: 'known provider key prefix (sk-ant-, sk-, AKIA, ghp_, xox…, AIza, sk_live_, glpat-)',
   ),
-  _Rule('JWT', RegExp(r'eyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}'), priority: 9),
+  _Rule(
+    'JWT',
+    RegExp(r'eyJ[A-Za-z0-9_\-]{8,}\.eyJ[A-Za-z0-9_\-]{8,}\.[A-Za-z0-9_\-]{8,}'),
+    priority: 9,
+    rule: 'JSON Web Token structure (eyJ….eyJ….signature)',
+  ),
   // scheme://user:password@host -> only the password part is sensitive.
   _Rule(
     'PASSWORD',
@@ -68,6 +83,7 @@ final _staticRules = <_Rule>[
     group: 1,
     validate: (v) => !_looksLikeReference(v),
     priority: 8,
+    rule: 'password inside a connection URL (scheme://user:password@host)',
   ),
   // password = "x", "secret": "x", DB password is x, parol: x, пароль: x
   _Rule(
@@ -80,10 +96,17 @@ final _staticRules = <_Rule>[
     group: 2,
     validate: (v) => !_looksLikeReference(v),
     priority: 7,
+    rule: 'value after a password / secret / token / parol / пароль keyword (code references like os.environ are ignored)',
   ),
-  _Rule('CARD', RegExp(r'\b(?:\d[ \-]?){12,18}\d\b'), validate: _validCard, priority: 6),
-  _Rule('IBAN', RegExp(r'\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]){11,30}\b'), validate: _validIban, priority: 6),
-  _Rule('EMAIL', RegExp(r'\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b'), priority: 5),
+  _Rule('CARD', RegExp(r'\b(?:\d[ \-]?){12,18}\d\b'), validate: _validCard, priority: 6, rule: '13–19 digits that pass the Luhn checksum'),
+  _Rule(
+    'IBAN',
+    RegExp(r'\b[A-Z]{2}\d{2}(?: ?[A-Z0-9]){11,30}\b'),
+    validate: _validIban,
+    priority: 6,
+    rule: 'IBAN format that passes the mod-97 checksum',
+  ),
+  _Rule('EMAIL', RegExp(r'\b[A-Za-z0-9._%+\-]+@[A-Za-z0-9.\-]+\.[A-Za-z]{2,}\b'), priority: 5, rule: 'e-mail address pattern'),
   _Rule(
     'PHONE',
     RegExp(r'\+\d[\d \-()]{8,17}\d'),
@@ -92,8 +115,9 @@ final _staticRules = <_Rule>[
       return n >= 10 && n <= 15;
     },
     priority: 5,
+    rule: 'international number: + and 10–15 digits',
   ),
-  _Rule('PASSPORT', RegExp(r'\b[A-Z]{2}\d{7}\b'), priority: 4),
+  _Rule('PASSPORT', RegExp(r'\b[A-Z]{2}\d{7}\b'), priority: 4, rule: 'passport format: 2 letters + 7 digits'),
   _Rule(
     'PERSON',
     RegExp(
@@ -102,9 +126,23 @@ final _staticRules = <_Rule>[
     ),
     group: 1,
     priority: 4,
+    rule: 'capitalised name after a context word (Customer, Client, Mijoz, Клиент…)',
   ),
-  _Rule('INTERNAL_IP', RegExp(r'\b\d{1,3}(?:\.\d{1,3}){3}\b'), validate: _privateIp, priority: 4),
-  _Rule('HIGH_ENTROPY', RegExp(r'''["'`]([A-Za-z0-9+/=_\-]{32,})["'`]'''), group: 1, validate: _isHighEntropySecret, priority: 2),
+  _Rule(
+    'INTERNAL_IP',
+    RegExp(r'\b\d{1,3}(?:\.\d{1,3}){3}\b'),
+    validate: _privateIp,
+    priority: 4,
+    rule: 'private IPv4 range (10.x, 172.16–31.x, 192.168.x)',
+  ),
+  _Rule(
+    'HIGH_ENTROPY',
+    RegExp(r'''["'`]([A-Za-z0-9+/=_\-]{32,})["'`]'''),
+    group: 1,
+    validate: _isHighEntropySecret,
+    priority: 2,
+    rule: 'quoted random-looking string (entropy ≥ 4.3 bits, mixed case and digits)',
+  ),
 ];
 
 bool _looksLikeReference(String v) {
@@ -196,12 +234,24 @@ class Detector {
         .toList();
     if (domains.isNotEmpty) {
       _rules.add(
-        _Rule('INTERNAL_HOST', RegExp('\\b(?:[A-Za-z0-9\\-]+\\.)*(?:${domains.join('|')})\\b', caseSensitive: false), priority: 5),
+        _Rule(
+          'INTERNAL_HOST',
+          RegExp('\\b(?:[A-Za-z0-9\\-]+\\.)*(?:${domains.join('|')})\\b', caseSensitive: false),
+          priority: 5,
+          rule: 'host under an internal domain from your policy',
+        ),
       );
     }
     final kws = config.keywords.map((k) => k.trim()).where((k) => k.isNotEmpty).toList()..sort((a, b) => b.length.compareTo(a.length));
     if (kws.isNotEmpty) {
-      _rules.add(_Rule('KEYWORD', RegExp('(?<![\\w])(?:${kws.map(RegExp.escape).join('|')})(?![\\w])', caseSensitive: false), priority: 6));
+      _rules.add(
+        _Rule(
+          'KEYWORD',
+          RegExp('(?<![\\w])(?:${kws.map(RegExp.escape).join('|')})(?![\\w])', caseSensitive: false),
+          priority: 6,
+          rule: 'confidential keyword from your policy',
+        ),
+      );
     }
   }
 
@@ -221,7 +271,7 @@ class Detector {
         final start = rule.group == 0 ? m.start : m.start + m.group(0)!.indexOf(value);
         final end = start + value.length;
         if (protected.any((p) => start < p[1] && end > p[0])) continue;
-        candidates.add((Finding(rule.type, start, end, value), rule.priority));
+        candidates.add((Finding(rule.type, start, end, value, rule: rule.rule), rule.priority));
       }
     }
     // Resolve overlaps: higher priority first, then longer span.

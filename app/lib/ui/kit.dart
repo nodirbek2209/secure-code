@@ -496,6 +496,8 @@ class ChipMenu<V> extends StatelessWidget {
       initialValue: value,
       onSelected: onSelected,
       position: PopupMenuPosition.over,
+      // Wide enough for the longest option; text wraps instead of overflowing.
+      constraints: const BoxConstraints(minWidth: 220, maxWidth: 360),
       itemBuilder: (_) => [
         for (final e in options.entries)
           PopupMenuItem(
@@ -505,9 +507,11 @@ class ChipMenu<V> extends StatelessWidget {
               children: [
                 SizedBox(width: 20, child: e.key == value ? Icon(Icons.check, size: 16, color: p.accent) : null),
                 const SizedBox(width: 6),
-                Text(
-                  e.value,
-                  style: TextStyle(fontSize: T.body, color: p.ink),
+                Flexible(
+                  child: Text(
+                    e.value,
+                    style: TextStyle(fontSize: T.body, color: p.ink),
+                  ),
                 ),
               ],
             ),
