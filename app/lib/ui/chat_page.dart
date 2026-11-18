@@ -285,18 +285,49 @@ class ComposerState extends State<Composer> {
     });
   }
 
-  void _send() {
+  Future<void> _send() async {
     final s = widget.state;
     final text = _input.text.trim();
-    if (text.isEmpty || s.busy || _blocked || !s.ready) return;
-    s.send(text);
-    _input.clear();
+    if (text.isEmpty || s.busy || _blocked) return;
+    if (!s.configured) {
+      _explain(
+        s.usesClaudeCode
+            ? (s.claudeCode.status.installed ? 'Sign in to Claude Code first.' : 'Install Claude Code first.')
+            : 'Add your Anthropic API key first.',
+        action: 'Open settings',
+        onAction: () => s.go('settings'),
+      );
+      return;
+    }
+    if (s.current.workDir.isEmpty || !Directory(s.current.workDir).existsSync()) {
+      // No project folder yet: ask for one, then send the message there.
+      final picked = await _pickFolder();
+      if (!picked) {
+        _explain('Choose the project folder Secure Code should work in.');
+        return;
+      }
+    }
+    // Picking a folder starts a new session and can rebuild this composer; the text was captured above.
+    if (mounted) _input.clear();
+    await s.send(text);
   }
 
-  Future<void> _pickFolder() async {
+  void _explain(String message, {String? action, VoidCallback? onAction}) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text(message),
+        action: action == null ? null : SnackBarAction(label: action, onPressed: onAction ?? () {}),
+      ),
+    );
+  }
+
+  Future<bool> _pickFolder() async {
     final cur = widget.state.settings.workDir;
-    final dir = await getDirectoryPath(initialDirectory: cur.isEmpty ? null : cur);
-    if (dir != null) await widget.state.setWorkDir(dir);
+    final dir = await getDirectoryPath(initialDirectory: cur.isEmpty ? null : cur, confirmButtonText: 'Use this folder');
+    if (dir == null) return false;
+    await widget.state.setWorkDir(dir);
+    return true;
   }
 
   @override
@@ -304,7 +335,7 @@ class ComposerState extends State<Composer> {
     final s = widget.state;
     final p = Pmi.of(context);
     final noFolder = s.current.workDir.isEmpty || !Directory(s.current.workDir).existsSync();
-    final canSend = _input.text.trim().isNotEmpty && !_blocked && s.ready && !s.busy;
+    final canSend = _input.text.trim().isNotEmpty && !_blocked && !s.busy;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -342,7 +373,7 @@ class ComposerState extends State<Composer> {
               Focus(
                 onFocusChange: (_) => setState(() {}),
                 child: CallbackShortcuts(
-                  bindings: {const SingleActivator(LogicalKeyboardKey.enter): _send},
+                  bindings: {const SingleActivator(LogicalKeyboardKey.enter): () => _send()},
                   child: TextField(
                     controller: _input,
                     focusNode: _focus,
@@ -410,7 +441,7 @@ class ComposerState extends State<Composer> {
                     KitIconButton(
                       icon: Icons.arrow_upward_rounded,
                       tooltip: 'Send (Enter) · Shift+Enter for a new line',
-                      onPressed: canSend ? _send : null,
+                      onPressed: canSend ? () => _send() : null,
                       filled: true,
                     ),
                 ],

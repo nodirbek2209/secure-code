@@ -4,6 +4,7 @@ import 'dart:io';
 
 import '../gateway/gateway.dart';
 import '../gateway/masker.dart';
+import '../services/claude_code_config.dart';
 import '../services/claude_code_service.dart';
 import 'agent.dart';
 
@@ -22,6 +23,7 @@ class ClaudeCodeEngine implements Engine {
   final String workDir;
   final void Function(AgentEvent) emit;
   final ClaudeCodeService service;
+  ClaudeCodeConfig config;
   String permissionMode; // ask | acceptEdits | auto
   @override
   String model;
@@ -40,70 +42,18 @@ class ClaudeCodeEngine implements Engine {
     required this.workDir,
     required this.emit,
     required this.service,
+    ClaudeCodeConfig? config,
     this.permissionMode = 'acceptEdits',
     this.model = 'claude-opus-5-5',
     this.effort = 'high',
-  });
-
-  static const denyRules = [
-    'Read(./.env)',
-    'Read(./.env.*)',
-    'Read(**/.env)',
-    'Read(**/.env.*)',
-    'Read(**/*.pem)',
-    'Read(**/*.key)',
-    'Read(**/*.p12)',
-    'Read(**/*.pfx)',
-    'Read(**/id_rsa*)',
-    'Read(**/id_ed25519*)',
-    'Read(**/secrets/**)',
-    'Read(**/credentials*)',
-    'Read(~/.ssh/**)',
-    'Read(~/.aws/**)',
-  ];
-
-  static const _placeholderNote =
-      'Some values in the user\'s messages are replaced with placeholders such as [PERSON_1], [CARD_1] or [PASSWORD_1] '
-      'by a data-protection layer; the user cannot share the originals. Treat placeholders as opaque values. Never write a '
-      'placeholder into a file as if it were real data; when code needs such a value, read it from an environment variable or '
-      'configuration instead. Some files (.env, keys, credentials) are blocked by policy; if access is denied, say so instead of '
-      'working around it.';
-
-  String get _cliPermissionMode => switch (permissionMode) {
-    'auto' => 'bypassPermissions',
-    'ask' => 'default',
-    _ => 'acceptEdits',
-  };
+  }) : config = config ?? ClaudeCodeConfig();
 
   Future<void> _start() async {
     if (_proc != null) return;
     _stderr.clear();
     final proc = await service.startSession(
       workDir: workDir,
-      args: [
-        '-p',
-        '--input-format',
-        'stream-json',
-        '--output-format',
-        'stream-json',
-        '--verbose',
-        '--model',
-        model,
-        '--effort',
-        effort,
-        '--permission-mode',
-        _cliPermissionMode,
-        '--strict-mcp-config',
-        '--setting-sources',
-        '',
-        '--settings',
-        jsonEncode({
-          'permissions': {'deny': denyRules},
-        }),
-        '--append-system-prompt',
-        _placeholderNote,
-        if (_sessionId != null) ...['--resume', _sessionId!],
-      ],
+      args: config.buildArgs(model: model, effort: effort, permissionMode: permissionMode, resumeId: _sessionId),
     );
     _proc = proc;
     proc.stdout.transform(utf8.decoder).transform(const LineSplitter()).listen(_onLine);

@@ -48,6 +48,27 @@ void main() {
     return s;
   }
 
+  testWidgets('Send explains what is missing instead of doing nothing', (tester) async {
+    tester.view.physicalSize = const Size(1440, 900);
+    tester.view.devicePixelRatio = 1;
+    addTearDown(tester.view.reset);
+    final dir = Directory.systemTemp.createTempSync('ui');
+    final s = AppState();
+    await tester.runAsync(() => s.init(dir: dir));
+    s.settings.engine = 'api';
+    s.settings.apiKey = '';
+    s.go('chat');
+    await tester.pumpWidget(SecureCodeApp(state: s));
+    await tester.pumpAndSettle();
+    await tester.enterText(find.byType(TextField).first, 'khiii');
+    await tester.pump();
+    final send = find.byTooltip('Send (Enter) · Shift+Enter for a new line');
+    await tester.tap(send);
+    await tester.pumpAndSettle();
+    expect(find.text('Add your Anthropic API key first.'), findsOneWidget);
+    dir.deleteSync(recursive: true);
+  });
+
   for (final theme in ['light', 'dark']) {
     testWidgets('all screens render ($theme)', (tester) async {
       tester.view.physicalSize = const Size(1440, 900);
@@ -110,6 +131,19 @@ void main() {
         await tester.pumpAndSettle();
         expect(tester.takeException(), isNull);
         if (shots) await expectLater(find.byType(Scaffold), matchesGoldenFile('screens/${page}_$theme.png'));
+      }
+      // Claude Code subscription engine: status, sign-in and configuration panel.
+      s.go('settings');
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Claude Code subscription'));
+      await tester.pumpAndSettle();
+      expect(find.text('Claude Code configuration'), findsOneWidget);
+      expect(find.text('Command the service will run'), findsOneWidget);
+      expect(tester.takeException(), isNull);
+      if (shots) {
+        await tester.drag(find.byType(ListView).last, const Offset(0, -500));
+        await tester.pumpAndSettle();
+        await expectLater(find.byType(Scaffold), matchesGoldenFile('screens/claude_code_settings_$theme.png'));
       }
       c.pendingApproval = null;
       dir.deleteSync(recursive: true);

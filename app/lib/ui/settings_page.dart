@@ -4,7 +4,9 @@ import '../agent/agent.dart';
 import '../app_state.dart';
 import '../gateway/detectors.dart';
 import '../gateway/policy.dart';
+import '../services/claude_code_config.dart';
 import 'kit.dart';
+import 'sign_in_dialog.dart';
 
 class SettingsPage extends StatefulWidget {
   final AppState state;
@@ -24,6 +26,36 @@ class _SettingsPageState extends State<SettingsPage> {
   late String _model = _s.model, _effort = _s.effort, _mode = _s.permissionMode;
   bool _showKey = false;
   late String _engine = _s.engine;
+  late final _ccPath = TextEditingController(text: _s.claudeCode.customPath);
+  late final _ccFallback = TextEditingController(text: _s.claudeCode.fallbackModel);
+  late final _ccBudget = TextEditingController(text: _s.claudeCode.maxBudgetUsd > 0 ? _s.claudeCode.maxBudgetUsd.toStringAsFixed(2) : '');
+  late final _ccAllowed = TextEditingController(text: _s.claudeCode.allowedTools.join('\n'));
+  late final _ccDisallowed = TextEditingController(text: _s.claudeCode.disallowedTools.join('\n'));
+  late final _ccDeny = TextEditingController(text: _s.claudeCode.extraDeny.join('\n'));
+  late final _ccDirs = TextEditingController(text: _s.claudeCode.addDirs.join('\n'));
+  late final _ccInstr = TextEditingController(text: _s.claudeCode.extraInstructions);
+  late String _ccSources = _s.claudeCode.settingSources;
+
+  ClaudeCodeConfig _draftClaudeCode() => ClaudeCodeConfig(
+    customPath: _ccPath.text.trim(),
+    fallbackModel: _ccFallback.text.trim(),
+    settingSources: _ccSources,
+    maxBudgetUsd: double.tryParse(_ccBudget.text.trim()) ?? 0,
+    allowedTools: _lines(_ccAllowed),
+    disallowedTools: _lines(_ccDisallowed),
+    extraDeny: _lines(_ccDeny),
+    addDirs: _lines(_ccDirs),
+    extraInstructions: _ccInstr.text,
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    for (final c in [_ccPath, _ccFallback, _ccBudget, _ccAllowed, _ccDisallowed, _ccDeny, _ccDirs, _ccInstr]) {
+      c.addListener(() => setState(() {}));
+    }
+  }
+
   String _cliLog = '';
   bool _cliBusy = false;
 
@@ -62,7 +94,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 icon: Icons.login,
                 variant: ButtonVariant.primary,
                 busy: _cliBusy,
-                onPressed: () => _runCli(svc.login()),
+                onPressed: () => SignInDialog.show(context, svc),
               ),
             KitButton(label: 'Refresh', icon: Icons.refresh, variant: ButtonVariant.ghost, onPressed: () => svc.refresh()),
           ],
@@ -83,6 +115,87 @@ class _SettingsPageState extends State<SettingsPage> {
           '"Never ask" also runs commands.',
           style: TextStyle(fontSize: T.small, color: Pmi.of(context).inkSubtle),
         ),
+        const SizedBox(height: 20),
+        PanelTitle(
+          icon: Icons.tune,
+          title: 'Claude Code configuration',
+          subtitle: 'Everything the service passes to Claude Code. Saved with Settings; applies to new sessions.',
+        ),
+        const SizedBox(height: 12),
+        EqualRow(
+          gap: 16,
+          children: [
+            FormRow(
+              label: 'CLI path',
+              help: 'Empty = find it automatically.',
+              child: KitTextField(controller: _ccPath, hint: '~/.local/bin/claude', mono: true),
+            ),
+            FormRow(
+              label: 'Fallback model',
+              help: 'Used when the main model is overloaded.',
+              child: KitTextField(controller: _ccFallback, hint: 'claude-sonnet-5-5'),
+            ),
+            FormRow(
+              label: 'Budget per session (USD)',
+              help: 'Empty = no cap.',
+              child: KitTextField(controller: _ccBudget, hint: '5.00'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        FormRow(
+          label: 'Load Claude Code settings from',
+          help: 'Your CLAUDE.md, hooks and permission rules. "None" keeps every session clean and predictable.',
+          child: KitSegmented<String>(
+            value: _ccSources,
+            options: const {'': 'None', 'project': 'This project', 'user,project': 'My user + project'},
+            onChanged: (v) => setState(() => _ccSources = v),
+          ),
+        ),
+        const SizedBox(height: 12),
+        EqualRow(
+          gap: 16,
+          children: [
+            FormRow(
+              label: 'Pre-approved tools',
+              help: 'Run without asking, one per line.',
+              child: KitTextField(controller: _ccAllowed, maxLines: 4, hint: 'Bash(npm test:*)\nBash(git status)', mono: true),
+            ),
+            FormRow(
+              label: 'Disallowed tools',
+              help: 'Web tools are off by default: they can send data out in URLs.',
+              child: KitTextField(controller: _ccDisallowed, maxLines: 4, hint: 'WebFetch\nWebSearch', mono: true),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        EqualRow(
+          gap: 16,
+          children: [
+            FormRow(
+              label: 'Extra blocked paths',
+              help: 'Added to the built-in list (.env, keys, credentials, .ssh, .aws).',
+              child: KitTextField(controller: _ccDeny, maxLines: 4, hint: './config/prod/**\n**/*.sql', mono: true),
+            ),
+            FormRow(
+              label: 'Extra directories',
+              help: 'Folders outside the project Claude Code may use.',
+              child: KitTextField(controller: _ccDirs, maxLines: 4, hint: '/Users/me/shared-lib', mono: true),
+            ),
+          ],
+        ),
+        const SizedBox(height: 12),
+        FormRow(
+          label: 'Extra instructions',
+          help: 'Appended after the built-in data-protection instructions.',
+          child: KitTextField(controller: _ccInstr, maxLines: 3, hint: 'Answer in Uzbek. Follow our coding standards in docs/STYLE.md.'),
+        ),
+        const SizedBox(height: 12),
+        CodeBox(
+          _draftClaudeCode().preview(model: _model, effort: _effort, permissionMode: _mode),
+          title: 'Command the service will run',
+          maxHeight: 160,
+        ),
       ],
     );
   }
@@ -92,6 +205,7 @@ class _SettingsPageState extends State<SettingsPage> {
   Future<void> _save() async {
     _s
       ..engine = _engine
+      ..claudeCode = _draftClaudeCode()
       ..apiKey = _apiKey.text.trim()
       ..baseUrl = _baseUrl.text.trim().isEmpty ? 'https://api.anthropic.com' : _baseUrl.text.trim()
       ..model = _model

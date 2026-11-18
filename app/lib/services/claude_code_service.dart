@@ -27,6 +27,45 @@ class ClaudeCodeStatus {
   }
 }
 
+/// One in-progress `claude auth login`: the app opens the sign-in link in Chrome
+/// and passes the code the user pastes back to the official CLI, which stores
+/// the login itself. The app never keeps the code or the resulting token.
+class ClaudeLogin {
+  final Process _proc;
+  final _url = Completer<String>();
+  final log = StringBuffer();
+  final _changes = StreamController<void>.broadcast();
+  late final Future<int> exitCode;
+  static final _urlPattern = RegExp(r'https://\S*oauth/authorize\S+');
+
+  ClaudeLogin._(this._proc) {
+    void read(String chunk) {
+      log.write(chunk);
+      final m = _urlPattern.firstMatch(log.toString());
+      if (m != null && !_url.isCompleted) _url.complete(m.group(0)!);
+      _changes.add(null);
+    }
+
+    _proc.stdout.transform(utf8.decoder).listen(read);
+    _proc.stderr.transform(utf8.decoder).listen(read);
+    exitCode = _proc.exitCode.then((c) {
+      if (!_url.isCompleted) _url.completeError(StateError(log.toString().trim()));
+      _changes.add(null);
+      return c;
+    });
+  }
+
+  Stream<void> get changes => _changes.stream;
+  Future<String> get url => _url.future;
+
+  void submitCode(String code) {
+    _proc.stdin.writeln(code.trim());
+    _proc.stdin.flush();
+  }
+
+  void cancel() => _proc.kill();
+}
+
 /// Service around the user's own official Claude Code CLI: discovery, version,
 /// sign-in status, sign-in/installation, and a hardened process environment.
 class ClaudeCodeService {
@@ -145,18 +184,40 @@ class ClaudeCodeService {
     return s;
   }
 
-  /// Starts the official browser sign-in (`claude auth login`) and streams its output.
-  Stream<String> login() => _stream(() async {
+  /// Starts the official sign-in with a Claude subscription. The CLI's own
+  /// browser launch is suppressed; call [openInChrome] with [ClaudeLogin.url].
+  Future<ClaudeLogin> startLogin() async {
     final exe = status.path ?? await locate();
     if (exe == null) throw StateError('Claude Code is not installed.');
-    return Process.start(
+    final env = await environment();
+    if (!Platform.isWindows) env['BROWSER'] = 'true'; // no-op command: the app opens Chrome instead
+    final proc = await Process.start(
       exe,
-      ['auth', 'login'],
-      environment: await environment(),
+      ['auth', 'login', '--claudeai'],
+      environment: env,
       includeParentEnvironment: false,
       runInShell: exe.toLowerCase().endsWith('.cmd'),
     );
-  });
+    final login = ClaudeLogin._(proc);
+    unawaited(login.exitCode.then((_) => refresh()));
+    return login;
+  }
+
+  /// Opens [url] in Google Chrome, falling back to the default browser.
+  static Future<void> openInChrome(String url) async {
+    try {
+      if (Platform.isMacOS) {
+        final r = await Process.run('open', ['-a', 'Google Chrome', url]);
+        if (r.exitCode != 0) await Process.run('open', [url]);
+      } else if (Platform.isWindows) {
+        final r = await Process.run('cmd', ['/c', 'start', '', 'chrome', url]);
+        if (r.exitCode != 0) await Process.run('cmd', ['/c', 'start', '', url]);
+      } else {
+        final r = await Process.run('google-chrome', [url]).catchError((_) => ProcessResult(0, 1, '', ''));
+        if (r.exitCode != 0) await Process.run('xdg-open', [url]);
+      }
+    } catch (_) {}
+  }
 
   /// Runs the official installer and streams its output.
   Stream<String> install() => _stream(

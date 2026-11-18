@@ -11,6 +11,7 @@ import 'package:secure_code/agent/claude_code_engine.dart';
 import 'package:secure_code/gateway/audit.dart';
 import 'package:secure_code/gateway/gateway.dart';
 import 'package:secure_code/gateway/policy.dart';
+import 'package:secure_code/services/claude_code_config.dart';
 import 'package:secure_code/services/claude_code_service.dart';
 
 void main() {
@@ -88,5 +89,35 @@ sleep 30
     expect(File('${dir.path}/stdin.txt').existsSync(), isFalse);
     expect(events.whereType<NoticeEvent>().single.error, isTrue);
     expect(gw.audit.events.single.blocked, isTrue);
+  });
+
+  test('configuration becomes CLI flags', () {
+    final defaults = ClaudeCodeConfig().buildArgs(model: 'claude-opus-5-5', effort: 'high', permissionMode: 'ask');
+    expect(defaults.join(' '), contains('--disallowedTools WebFetch WebSearch'));
+    expect(defaults, containsAllInOrder(['--permission-mode', 'default']));
+    expect(defaults.contains('--fallback-model'), isFalse);
+
+    final cfg = ClaudeCodeConfig(
+      fallbackModel: 'claude-sonnet-5-5',
+      maxBudgetUsd: 5,
+      settingSources: 'project',
+      allowedTools: ['Bash(npm test:*)'],
+      disallowedTools: [],
+      extraDeny: ['./config/prod/**'],
+      addDirs: ['/tmp/shared'],
+      extraInstructions: 'Answer in Uzbek.',
+    );
+    final args = cfg.buildArgs(model: 'm', effort: 'low', permissionMode: 'auto', resumeId: 's1');
+    expect(args, containsAllInOrder(['--fallback-model', 'claude-sonnet-5-5']));
+    expect(args, containsAllInOrder(['--max-budget-usd', '5.00']));
+    expect(args, containsAllInOrder(['--setting-sources', 'project']));
+    expect(args, containsAllInOrder(['--allowedTools', 'Bash(npm test:*)']));
+    expect(args, containsAllInOrder(['--add-dir', '/tmp/shared']));
+    expect(args, containsAllInOrder(['--permission-mode', 'bypassPermissions']));
+    expect(args, containsAllInOrder(['--resume', 's1']));
+    expect(args.contains('--disallowedTools'), isFalse);
+    expect(args[args.indexOf('--settings') + 1], contains('Read(./config/prod/**)'));
+    expect(args[args.indexOf('--append-system-prompt') + 1], endsWith('Answer in Uzbek.'));
+    expect(ClaudeCodeConfig.fromJson(cfg.toJson()).toJson(), cfg.toJson());
   });
 }

@@ -13,6 +13,7 @@ import 'gateway/audit.dart';
 import 'gateway/gateway.dart';
 import 'gateway/masker.dart';
 import 'gateway/policy.dart';
+import 'services/claude_code_config.dart';
 import 'services/claude_code_service.dart';
 
 /// One item in the chat transcript.
@@ -45,6 +46,7 @@ class Settings {
   String effort;
   String themeMode; // system | light | dark
   String engine; // api | claudeCode
+  ClaudeCodeConfig claudeCode;
   Policy policy;
 
   Settings({
@@ -56,8 +58,10 @@ class Settings {
     this.effort = 'high',
     this.themeMode = 'system',
     this.engine = 'api',
+    ClaudeCodeConfig? claudeCode,
     Policy? policy,
-  }) : policy = policy ?? Policy.defaults();
+  }) : policy = policy ?? Policy.defaults(),
+       claudeCode = claudeCode ?? ClaudeCodeConfig();
 
   Map<String, dynamic> toJson() => {
     'apiKey': apiKey,
@@ -68,6 +72,7 @@ class Settings {
     'effort': effort,
     'themeMode': themeMode,
     'engine': engine,
+    'claudeCode': claudeCode.toJson(),
     'policy': policy.toJson(),
   };
 
@@ -80,6 +85,7 @@ class Settings {
     effort: j['effort'] as String? ?? 'high',
     themeMode: j['themeMode'] as String? ?? 'system',
     engine: j['engine'] as String? ?? 'api',
+    claudeCode: ClaudeCodeConfig.fromJson((j['claudeCode'] as Map?)?.cast<String, dynamic>()),
     policy: j['policy'] is Map ? Policy.fromJson((j['policy'] as Map).cast<String, dynamic>()) : null,
   );
 }
@@ -139,6 +145,7 @@ class AppState extends ChangeNotifier {
     );
     gateway.changes.listen((_) => notifyListeners());
     claudeCode.changes.listen((_) => notifyListeners());
+    claudeCode.customPath = settings.claudeCode.customPath;
     unawaited(claudeCode.refresh());
     current = Session(_nextId++, settings.workDir);
     sessions.add(current);
@@ -160,6 +167,10 @@ class AppState extends ChangeNotifier {
     await _settingsFile.writeAsString(const JsonEncoder.withIndent('  ').convert(settings.toJson()));
     if (!Platform.isWindows) await Process.run('chmod', ['600', _settingsFile.path]);
     gateway.policy = settings.policy;
+    if (claudeCode.customPath != settings.claudeCode.customPath) {
+      claudeCode.customPath = settings.claudeCode.customPath;
+      unawaited(claudeCode.refresh());
+    }
     for (final s in sessions) {
       final a = s.agent;
       if (a == null) continue;
@@ -168,7 +179,10 @@ class AppState extends ChangeNotifier {
           ..apiKey = settings.apiKey
           ..baseUrl = settings.baseUrl;
       }
-      if (a is ClaudeCodeEngine) a.permissionMode = settings.permissionMode;
+      if (a is ClaudeCodeEngine) {
+        a.permissionMode = settings.permissionMode;
+        a.config = settings.claudeCode;
+      }
       a.model = settings.model;
       a.effort = settings.effort;
     }
@@ -202,6 +216,7 @@ class AppState extends ChangeNotifier {
             workDir: s.workDir,
             emit: (ev) => _onEvent(s, ev),
             service: claudeCode,
+            config: settings.claudeCode,
             permissionMode: settings.permissionMode,
             model: settings.model,
             effort: settings.effort,
