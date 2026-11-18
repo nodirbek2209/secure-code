@@ -12,3 +12,7 @@
 
 # Full MIIT UI kit source (the app only bundles the fonts/logos it uses in app/assets/)
 /design/
+
+# Local PII models (large; download with scripts/download_models.sh)
+/models/
+/eval_out/

@@ -100,6 +100,11 @@ The bash tool runs **PowerShell** commands on Windows.
 2. **Chat:** pick a project folder and start working. The composer shows what will be masked *before* you send.
 3. **Protection** shows what the provider actually received. **Audit** verifies the hash chain.
 
+## Evaluation
+
+A 1000-case labelled benchmark compares the built-in rules with two local PII models (GLiNER2-PII and OpenAI Privacy Filter).
+Results and findings: [docs/evaluation.md](docs/evaluation.md). The same cases run as regression tests in `app/test/detector_benchmark_test.dart`.
+
 ## Limitations / future work
 
 - Names are detected by context rules, not an NER model (Presidio/spaCy is future work).
